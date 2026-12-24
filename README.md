@@ -1,6 +1,6 @@
 <div align="center">
 
-# **TRUENIKON 1.0.0**
+# **TRUENIKON**
 <img width="220" height="220" alt="truenikon_icon" src="https://github.com/user-attachments/assets/62051595-02ce-4abd-88f0-44b91c0519eb" />
 
 <details>
