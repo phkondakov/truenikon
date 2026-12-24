@@ -1,0 +1,1703 @@
+// The develop sections that are sliders on the edit and nothing else:
+// light, noise, detail, sharpening, the output sharpen, the vignette,
+// grain, the demosaic.
+
+import { Theme, LabelColumn } from "../theme.slint";
+import { Section, EditSlider, RangeSlider, Steps, Toggle, Segmented, PanelButton } from "../controls.slint";
+import { MenuOption, DropdownButton } from "../kit/dropdown.slint";
+import { ModelLine } from "../structs.slint";
+
+export component LightSection inherits Section {
+    in-out property <float> exposure;
+    in-out property <float> contrast;
+    in-out property <float> highlights;
+    in-out property <float> midtones;
+    in-out property <float> shadows;
+    in-out property <float> whites;
+    in-out property <float> blacks;
+    in-out property <bool> light-enabled;
+    // The display curve: per channel, on a norm with the hue held as a
+    // color rolls off to white, or AgX; named as `DisplayCurve::name`
+    // names them. The picture's, not a mask's, and a raw's only: shown
+    // on the global look of a raw.
+    in-out property <string> display-curve;
+    in property <bool> show-display-curve;
+    // The camera profile's own tone curve renders in the display
+    // curve's place: the choice is dimmed and takes no input, and what
+    // it says is kept for when the profile's curve is switched off.
+    in property <bool> display-curve-inert;
+    in-out property <bool> collapsed-light;
+    in-out property <string> target-name;
+    /// The open frame is a raw, which Auto reads.
+    in property <bool> raw-input;
+    /// The picture's light, not a mask's: Auto sets the former only.
+    in property <bool> auto-shown;
+    // The learned highlight fill, the picture's alone: on or off, and
+    // whether the open frame takes it (a 2x2 Bayer raw of the camera's
+    // own); one that does not keeps the setting. Shown here, where the
+    // bright end is rescued, though it is the edit's Demosaic section's:
+    // Light's switch, reset, and copy leave it alone.
+    in-out property <bool> highlight-fill;
+    in property <bool> highlight-fill-takes: true;
+    in property <bool> show-highlight-fill;
+    callback view-changed();
+    callback develop-changed();
+    callback light-auto();
+
+    title: @tr("LIGHT");
+    owner: root.target-name;
+    collapsed <=> root.collapsed-light;
+    switchable: true;
+    on <=> root.light-enabled;
+    switched => { root.view-changed(); }
+    // Exposure, Highlights, Shadows, Whites, and Blacks from the
+    // frame's own histogram, in the header so it takes no row.
+    action: root.auto-shown ? @tr("Auto") : "";
+    action-button: true;
+    action-enabled: root.raw-input;
+    action-clicked => { root.light-auto(); }
+    // Named so the tests find it.
+    exposure := EditSlider {
+        label: @tr("Exposure");
+        minimum: -5;
+        maximum: 5;
+        default: 0;
+        step: 0.05;
+        steps: Steps.exposure;
+        value <=> root.exposure;
+        text: (root.exposure >= 0 ? "+" : "") + round(root.exposure * 100) / 100 + " EV";
+        changed(v) => { root.view-changed(); }
+    }
+    contrast-slider := EditSlider {
+        label: @tr("Contrast");
+        logarithmic: true;
+        minimum: 0.5;
+        maximum: 2;
+        default: 1;
+        step: 0.02;
+        steps: Steps.contrast;
+        value <=> root.contrast;
+        text: round(root.contrast * 100) / 100;
+        changed(v) => { root.view-changed(); }
+    }
+    highlights-slider := EditSlider {
+        label: @tr("Highlights");
+        minimum: -2;
+        maximum: 2;
+        default: 0;
+        step: 0.05;
+        steps: Steps.tone;
+        value <=> root.highlights;
+        text: (root.highlights >= 0 ? "+" : "") + round(root.highlights * 100) / 100 + " EV";
+        changed(v) => { root.view-changed(); }
+    }
+    midtones-slider := EditSlider {
+        label: @tr("Midtones");
+        minimum: -2;
+        maximum: 2;
+        default: 0;
+        step: 0.05;
+        steps: Steps.tone;
+        value <=> root.midtones;
+        text: (root.midtones >= 0 ? "+" : "") + round(root.midtones * 100) / 100 + " EV";
+        changed(v) => { root.view-changed(); }
+    }
+    shadows-slider := EditSlider {
+        label: @tr("Shadows");
+        minimum: -2;
+        maximum: 2;
+        default: 0;
+        step: 0.05;
+        steps: Steps.tone;
+        value <=> root.shadows;
+        text: (root.shadows >= 0 ? "+" : "") + round(root.shadows * 100) / 100 + " EV";
+        changed(v) => { root.view-changed(); }
+    }
+    if root.show-highlight-fill: highlight-fill-switch := Toggle {
+        // Light: the learned fill of clipped highlights
+        label: @tr("Highlight fill");
+        column: LabelColumn.width;
+        enabled: root.highlight-fill-takes;
+        checked <=> root.highlight-fill;
+        toggled => { root.develop-changed(); }
+    }
+    // The regional three above, the clipping pair below.
+    light-hairline := VerticalLayout {
+        padding-top: Theme.space-1;
+        padding-bottom: Theme.space-1;
+        Rectangle { height: 1px; background: Theme.border; }
+    }
+    whites-slider := EditSlider {
+        label: @tr("Whites");
+        minimum: -2;
+        maximum: 2;
+        default: 0;
+        step: 0.05;
+        steps: Steps.tone;
+        value <=> root.whites;
+        text: (root.whites >= 0 ? "+" : "") + round(root.whites * 100) / 100 + " EV";
+        changed(v) => { root.view-changed(); }
+    }
+    blacks-slider := EditSlider {
+        label: @tr("Blacks");
+        minimum: -0.3;
+        maximum: 0.3;
+        default: 0;
+        step: 0.01;
+        steps: Steps.blacks;
+        value <=> root.blacks;
+        scale: 100;
+        text: (root.blacks >= 0 ? "+" : "") + round(root.blacks * 100) + "%";
+        changed(v) => { root.view-changed(); }
+    }
+    // Its name on the label column, the choice from where the sliders'
+    // tracks start to the row's end, as the rows above it.
+    if root.show-display-curve: HorizontalLayout {
+        padding-top: Theme.space-1;
+        display-curve-words := Text {
+            accessible-role: none;
+            width: LabelColumn.width;
+            text: @tr("Display curve");
+            color: root.display-curve-inert ? Theme.text-muted : Theme.text;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        // Named so the tests find it.
+        display-curve-choice := Segmented {
+            // The panel's Tab is the window's: no stop here.
+            tab-stop: false;
+            name: display-curve-words.text;
+            options: ["Per channel", "AgX"];
+            labels: [@tr("Per channel"), "AgX"];
+            enabled: !root.display-curve-inert;
+            equal-width: true;
+            current <=> root.display-curve;
+            selected(v) => { root.view-changed(); }
+        }
+    }
+}
+
+// The learned blend's chroma slider's name, in one place so it is
+// renamed in one place: the Rust side's is `greycard_edit::LEARNED_CHROMA`,
+// and a test holds the two to the same word.
+export global NoiseWords {
+    out property <string> chroma: @tr("Chroma");
+}
+
+export component NoiseSection inherits Section {
+    in-out property <bool> noise-enabled;
+    in-out property <bool> collapsed-noise;
+    in-out property <bool> denoise;
+    in-out property <float> denoise-strength;
+    in-out property <string> denoise-learned;
+    in property <[string]> denoise-tiers;
+    in-out property <float> denoise-learned-strength;
+    in-out property <float> denoise-learned-chroma-strength;
+    // Why the section rests, or "" when it does not.
+    in property <string> unavailable;
+    // Why the learned tiers rest (an X-Trans raw), or "" when they do
+    // not; the profiled denoise is unaffected.
+    in property <string> learned-unavailable;
+    // Why the tier the edit asks for did not run in the last develop,
+    // the engine's own denoise in its place, or "".
+    in property <string> learned-missed;
+    // The learned tiers rest because the card was lost under one: Try
+    // again, beside the hint, takes the card's record off and develops
+    // again.
+    in property <bool> learned-retry;
+    callback retry-learned();
+    // A merge of ours whose frames are beside it as merged, and that
+    // the learned denoiser takes: it can be made again from its recipe,
+    // the frames denoised at `again-tier`, the window's and not the
+    // edit's.
+    in property <bool> again-shown;
+    in-out property <string> again-tier;
+    // The row is up, and its picker stands in for the section's: on a
+    // merge the edit's tier steers no develop.
+    property <bool> again: root.again-shown && root.learned-unavailable == "";
+    // A merge is running: none other is asked from here.
+    in property <bool> merging;
+    callback develop-changed();
+    callback merge-again();
+
+    title: @tr("NOISE");
+    hint: root.unavailable != "" ? root.unavailable
+        : root.learned-unavailable != "" ? root.learned-unavailable
+        : root.denoise-learned != "off" ? root.learned-missed : "";
+    collapsed <=> root.collapsed-noise;
+    switchable: true;
+    on <=> root.noise-enabled;
+    switched => { root.develop-changed(); }
+    // Which denoiser runs, read from the edit: the learned one stands
+    // in for the demosaic and the profiled denoise both, so a tier set
+    // is the learned mode whatever the profiled switch says. On a merge
+    // the learned tier is the row's that makes it again, never the
+    // edit's: it acts on the frames, not this develop, so the profiled
+    // switch, which still runs here, wins.
+    property <string> mode: root.again
+        ? (root.denoise ? "profiled" : root.again-tier != "off" ? "learned" : "off")
+        : (root.denoise-learned != "off" ? "learned" : root.denoise ? "profiled" : "off");
+    // The tier the learned mode comes back at: the last one chosen.
+    property <string> last-tier: "balanced";
+    changed denoise-learned => {
+        if (root.denoise-learned != "off") { root.last-tier = root.denoise-learned; }
+    }
+    changed again-tier => {
+        if (root.again-tier != "off") { root.last-tier = root.again-tier; }
+    }
+    function pick(m: string) {
+        if (m == root.mode) { return; }
+        root.denoise = m == "profiled";
+        if (root.again) {
+            // The row's tier is the frames', not this develop's:
+            // Profiled, which wins the mode, leaves it held.
+            if (m != "profiled") {
+                root.again-tier = m == "learned" ? root.last-tier : "off";
+            }
+        } else {
+            root.denoise-learned = m == "learned" ? root.last-tier : "off";
+        }
+        root.develop-changed();
+    }
+    // Where the learned tiers rest, a tier already set (a sync from a
+    // Bayer frame) keeps the learned mode and can be left; the mode
+    // cannot be chosen anew.
+    VerticalLayout {
+        padding-bottom: Theme.space-1;
+        mode-choice := Segmented {
+            // The panel's Tab is the window's: no stop here.
+            tab-stop: false;
+            name: @tr("Denoise");
+            options: ["off", "profiled", "learned"];
+            labels: [
+                // Noise: no denoiser
+                @tr("Off"),
+                // Noise: the engine's profiled denoiser
+                @tr("Profiled"),
+                // Noise: the learned denoiser
+                @tr("Learned")
+            ];
+            why-not: ["", "",
+                !root.again && root.learned-unavailable != "" && root.denoise-learned == "off"
+                    ? root.learned-unavailable : ""];
+            enabled: root.unavailable == "";
+            equal-width: true;
+            picks: false;
+            current: root.mode;
+            selected(m) => { root.pick(m); }
+        }
+        if root.learned-retry: VerticalLayout {
+            padding-top: Theme.space-1;
+            learned-retry-button := PanelButton {
+                text: @tr("Try again");
+                enabled: root.unavailable == "";
+                clicked => { root.retry-learned(); }
+            }
+        }
+    }
+    // Profiled: its strength alone.
+    if root.mode == "profiled": strength-slider := EditSlider {
+        label: @tr("Strength");
+        enabled: root.unavailable == "";
+        // greycard_edit::Noise::STRENGTH_MIN and STRENGTH_MAX.
+        minimum: 0.1;
+        maximum: 3;
+        // greycard_edit::Noise::STRENGTH_NEW.
+        default: 1.0;
+        step: 0.05;
+        steps: Steps.twentieths;
+        value <=> root.denoise-strength;
+        text: round(root.denoise-strength * 100) / 100;
+        changed(v) => { root.develop-changed(); }
+    }
+    // Learned: the tier, then the blend. Where the tiers rest, the one
+    // set is all the row shows, and it is left by the mode above.
+    if root.mode == "learned" && !root.again: VerticalLayout {
+        padding-bottom: Theme.space-1;
+        tier-choice := Segmented {
+            // The panel's Tab is the window's: no stop here.
+            tab-stop: false;
+            name: @tr("Tier");
+            options: root.learned-unavailable == "" ? root.denoise-tiers : [root.denoise-learned];
+            enabled: root.unavailable == "" && root.learned-unavailable == "";
+            equal-width: true;
+            current <=> root.denoise-learned;
+            selected(v) => { root.develop-changed(); }
+        }
+    }
+    if root.mode == "learned" && !root.again: luma-slider := EditSlider {
+        label: @tr("Luma");
+        enabled: root.unavailable == "" && root.learned-unavailable == "";
+        minimum: 0;
+        maximum: 1;
+        default: 1;
+        step: 0.05;
+        steps: Steps.percent;
+        value <=> root.denoise-learned-strength;
+        scale: 100;
+        text: round(root.denoise-learned-strength * 100) + "%";
+        changed(v) => { root.develop-changed(); }
+    }
+    // The blend's chroma alone: the color noise can go while the
+    // grain stays.
+    if root.mode == "learned" && !root.again: chroma-slider := EditSlider {
+        label: NoiseWords.chroma;
+        enabled: root.unavailable == "" && root.learned-unavailable == "";
+        minimum: 0;
+        maximum: 1;
+        default: 1;
+        step: 0.05;
+        steps: Steps.percent;
+        value <=> root.denoise-learned-chroma-strength;
+        scale: 100;
+        text: round(root.denoise-learned-chroma-strength * 100) + "%";
+        changed(v) => { root.develop-changed(); }
+    }
+    // The learned tier on a merge acts on no develop of it: it is the
+    // file written again, so its tier and a button to make it, in
+    // every mode, under the mode's own controls.
+    if root.again: VerticalLayout {
+        spacing: 4px;
+        again-tier-choice := Segmented {
+            // The panel's Tab is the window's: no stop here.
+            tab-stop: false;
+            name: @tr("Tier");
+            options: root.denoise-tiers;
+            enabled: root.unavailable == "" && !root.merging;
+            equal-width: true;
+            current <=> root.again-tier;
+        }
+        merge-again-button := PanelButton {
+            text: @tr("Denoise the frames and merge again");
+            enabled: root.unavailable == "" && !root.merging;
+            clicked => { root.merge-again(); }
+        }
+    }
+}
+
+// The Detail section's widest band's name, in one place so it is
+// renamed in one place: the Rust side's is `greycard_edit::STRUCTURE`,
+// and a test holds the two to the same word.
+export global DetailWords {
+    // Noise: the slider
+    out property <string> structure: @tr("Structure");
+}
+
+export component DetailSection inherits Section {
+    in-out property <bool> collapsed-detail;
+    // A mask's own Detail names the mask it is under, as the other
+    // sections of its look do; empty for the picture's.
+    in-out property <string> target-name;
+    in-out property <bool> detail-enabled;
+    in-out property <float> detail-texture;
+    in-out property <float> detail-clarity;
+    in-out property <float> detail-structure;
+    in-out property <float> detail-dehaze;
+    // A mask's share of the capture sharpen, shown only on a mask's
+    // Detail: the picture's sharpen is its own section.
+    in property <bool> local;
+    in-out property <float> detail-sharpen;
+    // A mask's share of the output sharpen, beside the capture's, on a
+    // mask's Detail alone: the picture's is OUTPUT SHARPEN.
+    in-out property <float> detail-output-sharpen;
+    // The picture's own output sharpen does nothing (off, or at no
+    // Amount): a take (a share under zero) scales the picture's alone,
+    // so it has nothing to take and the share's negative half is out
+    // of reach. A take already stored stays as it is.
+    in property <bool> picture-output-off;
+    // Its own Radius and Threshold, each the picture's until moved
+    // (`-own` false); a double-click gives the picture's back. A take
+    // (a share under zero) sharpens at the picture's, so they are off
+    // under one.
+    in property <float> picture-output-radius;
+    in property <float> picture-output-threshold;
+    in-out property <float> detail-output-radius;
+    in-out property <bool> detail-output-radius-own;
+    in-out property <float> detail-output-threshold;
+    in-out property <bool> detail-output-threshold-own;
+    changed picture-output-radius => {
+        if (!root.detail-output-radius-own) {
+            root.detail-output-radius = root.picture-output-radius;
+        }
+    }
+    changed picture-output-threshold => {
+        if (!root.detail-output-threshold-own) {
+            root.detail-output-threshold = root.picture-output-threshold;
+        }
+    }
+    callback develop-changed();
+
+    title: @tr("DETAIL");
+    owner: root.target-name;
+    collapsed <=> root.collapsed-detail;
+    switchable: true;
+    on <=> root.detail-enabled;
+    switched => { root.develop-changed(); }
+    texture-slider := EditSlider {
+        label: @tr("Texture");
+        enabled: root.detail-enabled;
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.detail-texture;
+        scale: 100;
+        text: (root.detail-texture >= 0 ? "+" : "") + round(root.detail-texture * 100);
+        changed(v) => { root.develop-changed(); }
+    }
+    clarity-slider := EditSlider {
+        label: @tr("Clarity");
+        enabled: root.detail-enabled;
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.detail-clarity;
+        scale: 100;
+        text: (root.detail-clarity >= 0 ? "+" : "") + round(root.detail-clarity * 100);
+        changed(v) => { root.develop-changed(); }
+    }
+    structure-slider := EditSlider {
+        label: DetailWords.structure;
+        enabled: root.detail-enabled;
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.detail-structure;
+        scale: 100;
+        text: (root.detail-structure >= 0 ? "+" : "") + round(root.detail-structure * 100);
+        changed(v) => { root.develop-changed(); }
+    }
+    dehaze-slider := EditSlider {
+        label: @tr("Dehaze");
+        enabled: root.detail-enabled;
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.detail-dehaze;
+        scale: 100;
+        text: (root.detail-dehaze >= 0 ? "+" : "") + round(root.detail-dehaze * 100);
+        changed(v) => { root.develop-changed(); }
+    }
+    if root.local: sharpen-slider := EditSlider {
+        label: @tr("Sharpen");
+        enabled: root.detail-enabled;
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.detail-sharpen;
+        scale: 100;
+        text: (root.detail-sharpen >= 0 ? "+" : "") + round(root.detail-sharpen * 100);
+        changed(v) => { root.develop-changed(); }
+    }
+    if root.local: output-sharpen-slider := EditSlider {
+        label: @tr("Output sharpen");
+        enabled: root.detail-enabled;
+        minimum: -1;
+        maximum: 2;
+        lowest: root.picture-output-off ? 0 : -1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.detail-output-sharpen;
+        scale: 100;
+        text: (root.detail-output-sharpen >= 0 ? "+" : "") + round(root.detail-output-sharpen * 100);
+        changed(v) => { root.develop-changed(); }
+    }
+    // As OUTPUT SHARPEN's Radius and Threshold.
+    if root.local: output-radius-slider := EditSlider {
+        label: @tr("Radius");
+        enabled: root.detail-enabled && root.detail-output-sharpen >= 0;
+        minimum: 0.5;
+        maximum: 3;
+        default: 1;
+        step: 0.01;
+        steps: Steps.hundredths;
+        value <=> root.detail-output-radius;
+        text: round(root.detail-output-radius * 100) / 100;
+        changed(v) => {
+            root.detail-output-radius-own = true;
+            root.develop-changed();
+        }
+        owner-resets: true;
+        reset => {
+            root.detail-output-radius-own = false;
+            root.detail-output-radius = root.picture-output-radius;
+            root.develop-changed();
+        }
+    }
+    if root.local: output-threshold-slider := EditSlider {
+        label: @tr("Threshold");
+        enabled: root.detail-enabled && root.detail-output-sharpen >= 0;
+        minimum: 0;
+        maximum: 0.1;
+        default: 0.01;
+        step: 0.001;
+        steps: Steps.thousandths;
+        value <=> root.detail-output-threshold;
+        scale: 100;
+        text: round(root.detail-output-threshold * 1000) / 10 + "%";
+        changed(v) => {
+            root.detail-output-threshold-own = true;
+            root.develop-changed();
+        }
+        owner-resets: true;
+        reset => {
+            root.detail-output-threshold-own = false;
+            root.detail-output-threshold = root.picture-output-threshold;
+            root.develop-changed();
+        }
+    }
+}
+
+export component SharpenSection inherits Section {
+    in-out property <bool> collapsed-sharpen;
+    in-out property <bool> show-sharpen-mask;
+    in-out property <bool> sharpen;
+    in-out property <bool> sharpen-auto-radius;
+    in-out property <float> sharpen-radius;
+    in-out property <float> sharpen-iterations;
+    in-out property <bool> sharpen-auto-threshold;
+    in-out property <float> sharpen-threshold;
+    in property <float> sharpen-measured-radius;
+    in property <float> sharpen-measured-threshold;
+    callback view-changed();
+    callback develop-changed();
+
+    title: @tr("SHARPEN");
+    collapsed <=> root.collapsed-sharpen;
+    switchable: true;
+    on <=> root.sharpen;
+    switched => { root.develop-changed(); }
+    auto-radius-toggle := Toggle {
+        label: @tr("Auto radius");
+        column: LabelColumn.width;
+        enabled: root.sharpen;
+        checked <=> root.sharpen-auto-radius;
+        toggled => { root.develop-changed(); }
+    }
+    radius-slider := EditSlider {
+        label: @tr("Radius");
+        enabled: root.sharpen && !root.sharpen-auto-radius;
+        minimum: 0.4;
+        maximum: 2;
+        default: 0.75;
+        step: 0.01;
+        steps: Steps.hundredths;
+        value <=> root.sharpen-radius;
+        text: root.sharpen-auto-radius
+            // Sharpen: the radius field's word while the radius is automatic
+            ? (root.sharpen-measured-radius > 0 ? @tr("auto {}", round(root.sharpen-measured-radius * 100) / 100) : @tr("auto"))
+            : round(root.sharpen-radius * 100) / 100;
+        changed(v) => { root.develop-changed(); }
+    }
+    iterations-slider := EditSlider {
+        label: @tr("Iterations");
+        enabled: root.sharpen;
+        minimum: 5;
+        maximum: 50;
+        default: 10;
+        step: 1;
+        steps: Steps.whole;
+        value <=> root.sharpen-iterations;
+        text: round(root.sharpen-iterations);
+        changed(v) => { root.develop-changed(); }
+    }
+    auto-threshold-toggle := Toggle {
+        label: @tr("Auto threshold");
+        column: LabelColumn.width;
+        enabled: root.sharpen;
+        checked <=> root.sharpen-auto-threshold;
+        toggled => { root.develop-changed(); }
+    }
+    threshold-slider := EditSlider {
+        label: @tr("Threshold");
+        enabled: root.sharpen && !root.sharpen-auto-threshold;
+        minimum: 0;
+        maximum: 2;
+        default: 0.1;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.sharpen-threshold;
+        scale: 100;
+        text: root.sharpen-auto-threshold
+            ? @tr("auto {}", round(root.sharpen-measured-threshold * 100) + "%")
+            : round(root.sharpen-threshold * 100) + "%";
+        changed(v) => { root.develop-changed(); }
+    }
+    show-mask-toggle := Toggle {
+        // Sharpen: show where the sharpen lands
+        label: @tr("Show mask");
+        column: LabelColumn.width;
+        enabled: root.sharpen;
+        checked <=> root.show-sharpen-mask;
+        toggled => { root.view-changed(); }
+    }
+}
+
+// The unsharp mask on the finished picture, after the tone work: the
+// viewport's to draw, as the vignette and the grain are, not the
+// develop's. Its radius is in the full-size picture's pixels.
+export component OutputSharpenSection inherits Section {
+    in-out property <bool> output-sharpen-enabled;
+    in-out property <bool> collapsed-output-sharpen;
+    in-out property <float> output-sharpen-amount;
+    in-out property <float> output-sharpen-radius;
+    in-out property <float> output-sharpen-threshold;
+    in-out property <bool> show-output-sharpen-mask;
+    callback view-changed();
+
+    title: @tr("OUTPUT SHARPEN");
+    collapsed <=> root.collapsed-output-sharpen;
+    switchable: true;
+    on <=> root.output-sharpen-enabled;
+    switched => { root.view-changed(); }
+    amount-slider := EditSlider {
+        label: @tr("Amount");
+        enabled: root.output-sharpen-enabled;
+        minimum: 0;
+        maximum: 2;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.output-sharpen-amount;
+        scale: 100;
+        text: round(root.output-sharpen-amount * 100) + "%";
+        changed(v) => { root.view-changed(); }
+    }
+    radius-slider := EditSlider {
+        label: @tr("Radius");
+        enabled: root.output-sharpen-enabled;
+        minimum: 0.5;
+        maximum: 3;
+        default: 1;
+        step: 0.01;
+        steps: Steps.hundredths;
+        value <=> root.output-sharpen-radius;
+        text: round(root.output-sharpen-radius * 100) / 100;
+        changed(v) => { root.view-changed(); }
+    }
+    threshold-slider := EditSlider {
+        label: @tr("Threshold");
+        enabled: root.output-sharpen-enabled;
+        minimum: 0;
+        maximum: 0.1;
+        default: 0.01;
+        step: 0.001;
+        steps: Steps.thousandths;
+        value <=> root.output-sharpen-threshold;
+        scale: 100;
+        text: round(root.output-sharpen-threshold * 1000) / 10 + "%";
+        changed(v) => { root.view-changed(); }
+    }
+    show-mask-toggle := Toggle {
+        // Output sharpen: show where the sharpen lands
+        label: @tr("Show mask");
+        column: LabelColumn.width;
+        enabled: root.output-sharpen-enabled;
+        checked <=> root.show-output-sharpen-mask;
+        toggled => { root.view-changed(); }
+    }
+}
+
+export component VignetteSection inherits Section {
+    in-out property <bool> vignette-enabled;
+    in-out property <bool> collapsed-vignette;
+    in-out property <float> vignette-amount;
+    in-out property <float> vignette-midpoint;
+    in-out property <float> vignette-feather;
+    in-out property <float> vignette-roundness;
+    in-out property <string> vignette-place;
+    in-out property <string> picking;
+    callback pick-started(string);
+    callback view-changed();
+
+    title: @tr("VIGNETTE");
+    collapsed <=> root.collapsed-vignette;
+    switchable: true;
+    on <=> root.vignette-enabled;
+    switched => { root.view-changed(); }
+    // Named so the tests find it.
+    amount := EditSlider {
+        label: @tr("Amount");
+        minimum: -5;
+        maximum: 5;
+        default: 0;
+        step: 0.05;
+        steps: Steps.exposure;
+        value <=> root.vignette-amount;
+        text: (root.vignette-amount >= 0 ? "+" : "") + round(root.vignette-amount * 100) / 100 + " EV";
+        changed(v) => { root.view-changed(); }
+    }
+    midpoint-slider := EditSlider {
+        label: @tr("Midpoint");
+        minimum: 0;
+        maximum: 1;
+        default: 0.5;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.vignette-midpoint;
+        scale: 100;
+        text: round(root.vignette-midpoint * 100) + "%";
+        changed(v) => { root.view-changed(); }
+    }
+    feather-slider := EditSlider {
+        label: @tr("Feather");
+        minimum: 0;
+        maximum: 1;
+        default: 0.5;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.vignette-feather;
+        scale: 100;
+        text: round(root.vignette-feather * 100) + "%";
+        changed(v) => { root.view-changed(); }
+    }
+    roundness-slider := EditSlider {
+        label: @tr("Roundness");
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.vignette-roundness;
+        scale: 100;
+        text: (root.vignette-roundness >= 0 ? "+" : "") + round(root.vignette-roundness * 100);
+        changed(v) => { root.view-changed(); }
+    }
+    // Where it acts: the scene's exposure, under which a bright edge
+    // stays bright, or the picture as shown, after the display curve.
+    VerticalLayout {
+        spacing: 4px;
+        padding-top: Theme.space-1;
+        vignette-place-words := Text {
+            accessible-role: none;
+            // Vignette: where it acts, the scene or the picture
+            text: @tr("Style");
+            color: Theme.text;
+            font-size: Theme.font-sm;
+        }
+        // Named so the tests find it.
+        vignette-place-choice := Segmented {
+            // The panel's Tab is the window's: no stop here.
+            tab-stop: false;
+            name: vignette-place-words.text;
+            options: ["Scene", "Display"];
+            // Vignette: a falloff in the scene; laid over the picture
+            labels: [@tr("Natural"), @tr("Overlay")];
+            equal-width: true;
+            current <=> root.vignette-place;
+            selected(v) => { root.view-changed(); }
+        }
+    }
+    HorizontalLayout {
+        padding-top: Theme.space-1;
+        alignment: end;
+        pick-center-button := PanelButton {
+            // Vignette: click the picture where it is to be centered
+            text: @tr("Pick center");
+            icon: @image-url("../icons/focus.svg");
+            enabled: root.vignette-enabled;
+            primary: root.picking == "Vignette";
+            clicked => { root.pick-started("Vignette"); }
+        }
+    }
+}
+
+export component GrainSection inherits Section {
+    in-out property <bool> grain-enabled;
+    in-out property <bool> collapsed-grain;
+    in-out property <float> grain-amount;
+    in-out property <float> grain-size;
+    in-out property <float> grain-roughness;
+    in-out property <string> grain-kind;
+    // A mask's own Grain names the mask it is under, as the other
+    // sections of its look do; empty for the picture's. A mask's is an
+    // Amount alone, -100 to +100, added to the picture's under the
+    // mask, at the picture's Size and kind: no Size or kind of its own.
+    in-out property <string> target-name;
+    in property <bool> local;
+    in-out property <float> local-amount;
+    callback view-changed();
+
+    title: @tr("GRAIN");
+    owner: root.target-name;
+    collapsed <=> root.collapsed-grain;
+    switchable: true;
+    on <=> root.grain-enabled;
+    switched => { root.view-changed(); }
+    if root.local: local-amount-slider := EditSlider {
+        label: @tr("Amount");
+        enabled: root.grain-enabled;
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.local-amount;
+        scale: 100;
+        text: (root.local-amount >= 0 ? "+" : "") + round(root.local-amount * 100);
+        changed(v) => { root.view-changed(); }
+    }
+    if !root.local: amount-slider := EditSlider {
+        label: @tr("Amount");
+        enabled: root.grain-enabled;
+        minimum: 0;
+        maximum: 2;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.grain-amount;
+        scale: 100;
+        text: round(root.grain-amount * 100) + "%";
+        changed(v) => { root.view-changed(); }
+    }
+    if !root.local: size-slider := EditSlider {
+        label: @tr("Size");
+        enabled: root.grain-enabled;
+        minimum: 0.1;
+        maximum: 2;
+        default: 0.5;
+        step: 0.01;
+        steps: Steps.hundredths;
+        value <=> root.grain-size;
+        text: round(root.grain-size * 100) / 100 + "\u{2030}";
+        changed(v) => { root.view-changed(); }
+    }
+    // 0 to 100, its default (50) the grain as it was before it had one.
+    if !root.local: roughness-slider := EditSlider {
+        label: @tr("Roughness");
+        enabled: root.grain-enabled;
+        minimum: 0;
+        maximum: 1;
+        default: 0.5;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.grain-roughness;
+        scale: 100;
+        text: round(root.grain-roughness * 100) + "";
+        changed(v) => { root.view-changed(); }
+    }
+    if !root.local: Rectangle { height: Theme.space-1; }
+    if !root.local: Segmented {
+        // The panel's Tab is the window's: no stop here.
+        tab-stop: false;
+        enabled: root.grain-enabled;
+        name: @tr("Type");
+        options: ["Cubic", "Tabular"];
+        // Grain: the two kinds of grain
+        labels: [@tr("Cubic"), @tr("Tabular")];
+        equal-width: true;
+        current <=> root.grain-kind;
+        selected(k) => { root.view-changed(); }
+    }
+}
+
+// Bloom, Halation, and Diffusion: light spread in the scene before
+// the tone curve, one develop op the worker runs after the Detail
+// section and before the sharpen, each effect a section of the Effects
+// tab with its own switch. Each Amount a share, each Radius thousandths
+// of the frame's long edge, each Threshold stops over a diffuse white,
+// the Hue Oklab degrees: the edit's own units. An effect switched off
+// is its Amount at zero, and every Amount at zero is no op.
+export component BloomSection inherits Section {
+    in-out property <bool> bloom-enabled;
+    in-out property <bool> collapsed-bloom;
+    in-out property <float> bloom-amount;
+    in-out property <float> bloom-radius;
+    in-out property <float> bloom-threshold;
+    callback develop-changed();
+
+    // Effects tab: a lens's glow around the brightest light
+    title: @tr("BLOOM");
+    collapsed <=> root.collapsed-bloom;
+    switchable: true;
+    on <=> root.bloom-enabled;
+    switched => { root.develop-changed(); }
+    bloom-amount-slider := EditSlider {
+        label: @tr("Amount");
+        enabled: root.bloom-enabled;
+        minimum: 0;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.bloom-amount;
+        scale: 100;
+        text: round(root.bloom-amount * 100) + "%";
+        changed(v) => { root.develop-changed(); }
+    }
+    bloom-radius-slider := EditSlider {
+        label: @tr("Radius");
+        enabled: root.bloom-enabled;
+        logarithmic: true;
+        minimum: 0.001;
+        maximum: 0.02;
+        default: 0.008;
+        step: 0.05;
+        steps: Steps.exposure;
+        value <=> root.bloom-radius;
+        scale: 1000;
+        text: round(root.bloom-radius * 10000) / 10;
+        changed(v) => { root.develop-changed(); }
+    }
+    bloom-threshold-slider := EditSlider {
+        label: @tr("Threshold");
+        enabled: root.bloom-enabled;
+        minimum: -4;
+        maximum: 2;
+        default: 0;
+        step: 0.05;
+        steps: Steps.exposure;
+        value <=> root.bloom-threshold;
+        text: (root.bloom-threshold >= 0 ? "+" : "") + round(root.bloom-threshold * 100) / 100 + " EV";
+        changed(v) => { root.develop-changed(); }
+    }
+}
+
+export component HalationSection inherits Section {
+    in-out property <bool> halation-enabled;
+    in-out property <bool> collapsed-halation;
+    in-out property <float> halation-amount;
+    in-out property <float> halation-radius;
+    in-out property <float> halation-threshold;
+    in-out property <float> halation-hue;
+    in property <brush> hue-circle;
+    callback develop-changed();
+
+    // Effects tab: a film's red glow around bright light
+    title: @tr("HALATION");
+    collapsed <=> root.collapsed-halation;
+    switchable: true;
+    on <=> root.halation-enabled;
+    switched => { root.develop-changed(); }
+    halation-amount-slider := EditSlider {
+        label: @tr("Amount");
+        enabled: root.halation-enabled;
+        minimum: 0;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.halation-amount;
+        scale: 100;
+        text: round(root.halation-amount * 100) + "%";
+        changed(v) => { root.develop-changed(); }
+    }
+    halation-radius-slider := EditSlider {
+        label: @tr("Radius");
+        enabled: root.halation-enabled;
+        logarithmic: true;
+        minimum: 0.001;
+        maximum: 0.02;
+        default: 0.005;
+        step: 0.05;
+        steps: Steps.exposure;
+        value <=> root.halation-radius;
+        scale: 1000;
+        text: round(root.halation-radius * 10000) / 10;
+        changed(v) => { root.develop-changed(); }
+    }
+    halation-threshold-slider := EditSlider {
+        label: @tr("Threshold");
+        enabled: root.halation-enabled;
+        minimum: -4;
+        maximum: 2;
+        default: 0;
+        step: 0.05;
+        steps: Steps.exposure;
+        value <=> root.halation-threshold;
+        text: (root.halation-threshold >= 0 ? "+" : "") + round(root.halation-threshold * 100) / 100 + " EV";
+        changed(v) => { root.develop-changed(); }
+    }
+    halation-hue-slider := EditSlider {
+        label: @tr("Hue");
+        enabled: root.halation-enabled;
+        tinted: true;
+        tint: root.hue-circle;
+        minimum: 0;
+        maximum: 360;
+        default: 39;
+        step: 1;
+        steps: Steps.degrees;
+        value <=> root.halation-hue;
+        text: round(root.halation-hue) + "\u{00b0}";
+        changed(v) => { root.develop-changed(); }
+    }
+}
+
+export component DiffusionSection inherits Section {
+    in-out property <bool> diffusion-enabled;
+    in-out property <bool> collapsed-diffusion;
+    in-out property <float> diffusion-amount;
+    in-out property <float> diffusion-radius;
+    callback develop-changed();
+
+    // Effects tab: a mist filter's soft spread of all the light
+    title: @tr("DIFFUSION");
+    collapsed <=> root.collapsed-diffusion;
+    switchable: true;
+    on <=> root.diffusion-enabled;
+    switched => { root.develop-changed(); }
+    diffusion-amount-slider := EditSlider {
+        label: @tr("Amount");
+        enabled: root.diffusion-enabled;
+        minimum: 0;
+        maximum: 0.5;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.diffusion-amount;
+        scale: 100;
+        text: round(root.diffusion-amount * 100) + "%";
+        changed(v) => { root.develop-changed(); }
+    }
+    diffusion-radius-slider := EditSlider {
+        label: @tr("Radius");
+        enabled: root.diffusion-enabled;
+        logarithmic: true;
+        minimum: 0.005;
+        maximum: 0.08;
+        default: 0.015;
+        step: 0.05;
+        steps: Steps.exposure;
+        value <=> root.diffusion-radius;
+        scale: 1000;
+        text: round(root.diffusion-radius * 10000) / 10;
+        changed(v) => { root.develop-changed(); }
+    }
+}
+
+// A shallow depth of field drawn from the frame's depth: a develop op
+// the worker runs after the retouch and before the Detail section. The
+// Amount a share of the deepest blur, the Focus the depth in focus
+// (shown far to near as 100 to 0, the edit holding the disparity) or
+// Auto, the Focus range and the Boost shares: the edit's own units.
+export component LensBlurSection inherits Section {
+    in-out property <bool> lens-blur-enabled;
+    in-out property <bool> collapsed-lens-blur;
+    in-out property <float> lens-blur-amount;
+    // How far the focus is, 0 near to 1 far: one less the disparity.
+    in-out property <float> lens-blur-far;
+    in-out property <bool> lens-blur-auto;
+    in-out property <float> lens-blur-range;
+    in-out property <float> lens-blur-boost;
+    in-out property <bool> show-focus;
+    in-out property <string> picking;
+    callback pick-started(string);
+    callback develop-changed();
+    callback view-changed();
+
+    title: @tr("LENS BLUR");
+    collapsed <=> root.collapsed-lens-blur;
+    switchable: true;
+    on <=> root.lens-blur-enabled;
+    switched => { root.develop-changed(); }
+    lens-blur-amount-slider := EditSlider {
+        label: @tr("Amount");
+        enabled: root.lens-blur-enabled;
+        minimum: 0;
+        maximum: 1;
+        default: 0.5;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.lens-blur-amount;
+        scale: 100;
+        text: round(root.lens-blur-amount * 100);
+        changed(v) => { root.develop-changed(); }
+    }
+    lens-blur-focus-slider := EditSlider {
+        // Lens blur: the distance kept sharp, near to far
+        label: @tr("focus distance" => "Focus");
+        enabled: root.lens-blur-enabled;
+        minimum: 0;
+        maximum: 0.99;
+        default: 0.5;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.lens-blur-far;
+        scale: 100;
+        // Lens blur: the focus found on the frame
+        text: root.lens-blur-auto ? @tr("Auto") : round(root.lens-blur-far * 100);
+        changed(v) => {
+            root.lens-blur-auto = false;
+            root.develop-changed();
+        }
+        owner-resets: true;
+        reset => {
+            root.lens-blur-auto = true;
+            root.develop-changed();
+        }
+    }
+    lens-blur-range-slider := EditSlider {
+        label: @tr("Focus range");
+        enabled: root.lens-blur-enabled;
+        minimum: 0;
+        maximum: 1;
+        default: 0.1;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.lens-blur-range;
+        scale: 100;
+        text: round(root.lens-blur-range * 100);
+        changed(v) => { root.develop-changed(); }
+    }
+    lens-blur-boost-slider := EditSlider {
+        label: @tr("Boost");
+        enabled: root.lens-blur-enabled;
+        minimum: 0;
+        maximum: 1;
+        default: 0.25;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.lens-blur-boost;
+        scale: 100;
+        text: round(root.lens-blur-boost * 100);
+        changed(v) => { root.develop-changed(); }
+    }
+    show-focus-toggle := Toggle {
+        // Lens blur: paint what lies in the focus range
+        label: @tr("Show focus");
+        column: LabelColumn.width;
+        enabled: root.lens-blur-enabled;
+        checked <=> root.show-focus;
+        toggled => { root.view-changed(); }
+    }
+    HorizontalLayout {
+        padding-top: Theme.space-1;
+        alignment: end;
+        pick-focus-button := PanelButton {
+            // Lens blur: click the picture where it is to be sharp
+            text: @tr("Pick focus");
+            icon: @image-url("../icons/focus.svg");
+            enabled: root.lens-blur-enabled;
+            primary: root.picking == "Focus";
+            clicked => { root.pick-started("Focus"); }
+        }
+    }
+}
+
+// The film simulation: a negative printed on a paper, or a slide
+// scanned, in the display curve's place (`greycard_edit::Film`). The stocks are the film data's,
+// by id, named as the data names them; the Exposure in stops on the
+// print, over the grey match the edit recorded when its pair was chosen.
+export component FilmSection inherits Section {
+    in-out property <bool> film-enabled;
+    in-out property <bool> collapsed-film;
+    in-out property <string> film-negative;
+    in-out property <string> film-paper;
+    in property <string> film-negative-name;
+    in property <string> film-paper-name;
+    in property <[MenuOption]> film-negatives;
+    in property <[MenuOption]> film-papers;
+    // A slide is scanned, printed on no paper: the paper stands down.
+    in property <bool> film-scanned;
+    in-out property <float> film-exposure;
+    in-out property <bool> film-halation;
+    in-out property <bool> film-grain;
+    // The filter in front of the lens, by `greycard_edit::LensFilter`'s
+    // names.
+    in-out property <string> film-filter: "none";
+    property <[MenuOption]> filter-options: [
+        { key: "none", label: @tr("None") },
+        { key: "yellow", label: @tr("Yellow") },
+        { key: "orange", label: @tr("Orange") },
+        { key: "red", label: @tr("Red") },
+        { key: "green", label: @tr("Green") },
+        { key: "blue", label: @tr("Blue") },
+    ];
+    property <int> filter-index: root.film-filter == "yellow" ? 1
+        : root.film-filter == "orange" ? 2
+        : root.film-filter == "red" ? 3
+        : root.film-filter == "green" ? 4
+        : root.film-filter == "blue" ? 5
+        : 0;
+    callback develop-changed();
+    // Whether the film data is here. Without it the section offers the
+    // download in its place, said as Settings' Models category says it
+    // (the data's name, what it is, its licenses, its size, and where
+    // it stands), with the same Download.
+    in property <bool> available: true;
+    in property <ModelLine> data-line;
+    // What the data is, in the section's own words.
+    in property <string> data-purpose;
+    in property <string> fetch-label;
+    in property <bool> fetch-enabled;
+    callback fetch();
+
+    title: @tr("FILM");
+    collapsed <=> root.collapsed-film;
+    switchable: root.available;
+    on <=> root.film-enabled;
+    switched => { root.develop-changed(); }
+    if !root.available: VerticalLayout {
+        padding-bottom: Theme.space-1;
+        spacing: Theme.space-1;
+        Text {
+            text: root.data-line.name;
+            font-size: Theme.font-sm;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.data-purpose + " · " + root.data-line.license;
+            font-size: Theme.font-xs;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            padding-top: Theme.space-1;
+            spacing: Theme.space-2;
+            alignment: start;
+            film-fetch-button := PanelButton {
+                text: root.fetch-label;
+                accessible-description: root.data-line.name;
+                icon: @image-url("../icons/image-down.svg");
+                enabled: root.fetch-enabled;
+                clicked => { root.fetch(); }
+            }
+            film-fetch-status := Text {
+                text: root.data-line.size + " · " + root.data-line.status;
+                font-size: Theme.font-xs;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+    if root.available: HorizontalLayout {
+        padding-bottom: Theme.space-1;
+        film-negative-words := Text {
+            accessible-role: none;
+            width: LabelColumn.width;
+            // Film: the menu of negative stocks
+            text: @tr("Film stock");
+            color: root.film-enabled ? Theme.text : Theme.text-muted;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        film-negative-menu := DropdownButton {
+            accessible-name: film-negative-words.text;
+            enabled: root.film-enabled;
+            text: root.film-negative-name;
+            current: root.film-negative;
+            options: root.film-negatives;
+            selected(id) => {
+                root.film-negative = id;
+                root.develop-changed();
+            }
+        }
+    }
+    if root.available: HorizontalLayout {
+        padding-bottom: Theme.space-1;
+        film-paper-words := Text {
+            accessible-role: none;
+            width: LabelColumn.width;
+            // Film: the paper the negative is printed on
+            text: @tr("Paper");
+            color: root.film-enabled && !root.film-scanned ? Theme.text : Theme.text-muted;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        film-paper-menu := DropdownButton {
+            accessible-name: film-paper-words.text;
+            enabled: root.film-enabled && !root.film-scanned;
+            text: root.film-paper-name;
+            current: root.film-paper;
+            options: root.film-papers;
+            selected(id) => {
+                root.film-paper = id;
+                root.develop-changed();
+            }
+        }
+    }
+    if root.available: HorizontalLayout {
+        padding-bottom: Theme.space-1;
+        film-filter-words := Text {
+            accessible-role: none;
+            width: LabelColumn.width;
+            // Film: the colored filter in front of the lens
+            text: @tr("lens filter" => "Filter");
+            color: root.film-enabled ? Theme.text : Theme.text-muted;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        film-filter-menu := DropdownButton {
+            accessible-name: film-filter-words.text;
+            enabled: root.film-enabled;
+            text: root.filter-options[root.filter-index].label;
+            current: root.film-filter;
+            options: root.filter-options;
+            selected(id) => {
+                root.film-filter = id;
+                root.develop-changed();
+            }
+        }
+    }
+    if root.available: film-exposure-slider := EditSlider {
+        label: @tr("Exposure");
+        enabled: root.film-enabled;
+        // greycard_edit::film::EXPOSURE.
+        minimum: -3;
+        maximum: 3;
+        default: 0;
+        step: 0.05;
+        steps: Steps.exposure;
+        value <=> root.film-exposure;
+        text: (root.film-exposure >= 0 ? "+" : "") + round(root.film-exposure * 100) / 100 + " EV";
+        changed(v) => { root.develop-changed(); }
+    }
+    if root.available: film-halation-toggle := Toggle {
+        label: @tr("Halation");
+        column: LabelColumn.width;
+        enabled: root.film-enabled;
+        checked <=> root.film-halation;
+        toggled => { root.develop-changed(); }
+    }
+    if root.available: film-grain-toggle := Toggle {
+        label: @tr("Grain");
+        column: LabelColumn.width;
+        enabled: root.film-enabled;
+        checked <=> root.film-grain;
+        toggled => { root.develop-changed(); }
+    }
+}
+
+export component DemosaicSection inherits Section {
+    in-out property <bool> collapsed-demosaic;
+    in property <bool> raw-input;
+    in property <string> source-note;
+    in-out property <string> demosaic;
+    in property <[string]> demosaics;
+    // How many choices a row holds, for names too long for one line;
+    // 0 for one row.
+    in property <int> per-row: 0;
+    // Why the menu rests (the raw's mosaic not read yet), or "".
+    in property <string> menu-hint;
+    // A pick from the menu: the window stores it in the edit.
+    callback picked(string);
+    // The hot pixel repair: "off", "normal" or "aggressive", and whether
+    // the frame has a repair to set: a linear file, a merge or another
+    // mosaic has none, and the row rests with the choice kept.
+    in-out property <string> hot-pixels;
+    in property <bool> hot-pixels-takes: true;
+    callback hot-pixels-picked(string);
+
+    title: @tr("DEMOSAIC");
+    hint: root.raw-input ? root.menu-hint : @tr("raw only");
+    collapsed <=> root.collapsed-demosaic;
+    if root.raw-input: Segmented {
+        // The panel's Tab is the window's: no stop here.
+        tab-stop: false;
+        name: @tr("Demosaic");
+        options: root.demosaics;
+        per-row: root.per-row;
+        enabled: root.menu-hint == "";
+        current <=> root.demosaic;
+        selected(v) => { root.picked(v); }
+    }
+    // Its name on the label column, the choice beside it, as the
+    // display curve's row.
+    if root.raw-input: HorizontalLayout {
+        padding-top: Theme.space-1;
+        hot-pixels-words := Text {
+            accessible-role: none;
+            width: LabelColumn.width;
+            text: @tr("Hot pixels");
+            color: root.hot-pixels-takes ? Theme.text : Theme.text-muted;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Segmented {
+            // The panel's Tab is the window's: no stop here.
+            tab-stop: false;
+            name: hot-pixels-words.text;
+            options: ["off", "normal", "aggressive"];
+            labels: [@tr("Off"), @tr("Normal"), @tr("Aggressive")];
+            tips: [
+                @tr("Leave hot and dead photosites as shot"),
+                @tr("Repair a photosite far out from its own color only when the colors round it are not lit"),
+                @tr("Also lower the threshold where defects are dense, as on a long exposure, and repair defects of several photosites; may take a speck of shadow noise"),
+            ];
+            why-not: root.hot-pixels-takes ? [] : [
+                @tr("This frame has no hot pixel repair: a linear file, a merge, or a mosaic it does not read"),
+                @tr("This frame has no hot pixel repair: a linear file, a merge, or a mosaic it does not read"),
+                @tr("This frame has no hot pixel repair: a linear file, a merge, or a mosaic it does not read"),
+            ];
+            equal-width: true;
+            current <=> root.hot-pixels;
+            selected(v) => { root.hot-pixels-picked(v); }
+        }
+    }
+    if !root.raw-input: Text {
+        text: root.source-note;
+        color: Theme.text-secondary;
+        font-size: Theme.font-sm;
+        wrap: word-wrap;
+    }
+}
+
+// The film negative's conversion into a positive, off by default:
+// the film type, the sampled base and how it was got, the
+// conversion exposure, the per-channel balance in stops, and the
+// black and white points in density, measured from the frame while
+// Auto is on. Global only, like the black and white: a mask does
+// not carry a Negative look.
+export component NegativeSection inherits Section {
+    in-out property <bool> collapsed-negative;
+    in-out property <bool> negative-enabled;
+    in-out property <string> negative-film-type;
+    in-out property <float> negative-base-r;
+    in-out property <float> negative-base-g;
+    in-out property <float> negative-base-b;
+    in-out property <string> negative-base-source;
+    in property <color> negative-base-color;
+    in-out property <float> negative-exposure;
+    in-out property <float> negative-balance-r;
+    in-out property <float> negative-balance-g;
+    in-out property <float> negative-balance-b;
+    in-out property <float> negative-black;
+    in-out property <float> negative-white;
+    in-out property <bool> negative-auto-black-white;
+    in-out property <string> picking;
+    callback pick-started(string);
+    callback develop-changed();
+    callback apply-to-roll();
+
+    title: @tr("NEGATIVE");
+    collapsed <=> root.collapsed-negative;
+    switchable: true;
+    on <=> root.negative-enabled;
+    switched => { root.develop-changed(); }
+    film-type-choice := Segmented {
+        // The panel's Tab is the window's: no stop here.
+        tab-stop: false;
+        name: @tr("Film type");
+        options: ["color-negative", "black-white-negative", "slide"];
+        labels: [@tr("Color negative"), @tr("Black and white negative"), @tr("Slide")];
+        enabled: root.negative-enabled;
+        current <=> root.negative-film-type;
+        selected(v) => { root.develop-changed(); }
+    }
+    if root.negative-film-type == "slide": Text {
+        text: @tr("A slide is shown as it is.");
+        color: Theme.text-secondary;
+        font-size: Theme.font-sm;
+        wrap: word-wrap;
+    }
+    // The base the conversion subtracts, and how it was got.
+    base-row := HorizontalLayout {
+        spacing: Theme.space-2;
+        padding-top: Theme.space-1;
+        Rectangle {
+            width: 48px;
+            height: Theme.control-height;
+            background: root.negative-base-color;
+            border-width: 1px;
+            border-color: Theme.border;
+        }
+        Text {
+            text: root.negative-base-source == "sampled" ? @tr("Base: sampled")
+                : root.negative-base-source == "manual" ? @tr("Base: manual")
+                : @tr("Base: fallback");
+            color: Theme.text;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    if root.negative-enabled && root.negative-base-source == "fallback" && root.negative-film-type == "color-negative": Text {
+        text: @tr("Film base not sampled, so color is approximate.");
+        color: Theme.text-secondary;
+        font-size: Theme.font-sm;
+        wrap: word-wrap;
+    }
+    if root.negative-enabled && root.negative-base-source == "fallback" && root.negative-film-type == "black-white-negative": Text {
+        text: @tr("Film base not sampled, so tones are approximate.");
+        color: Theme.text-secondary;
+        font-size: Theme.font-sm;
+        wrap: word-wrap;
+    }
+    // A slide is not converted at all, so every control the
+    // conversion would read rests while Slide is chosen; the
+    // film type itself stays enabled, to switch away.
+    sample-row := HorizontalLayout {
+        spacing: Theme.space-2;
+        padding-top: Theme.space-1;
+        sample-button := PanelButton {
+            text: @tr("Sample film base");
+            icon: @image-url("../icons/pipette.svg");
+            enabled: root.negative-enabled && root.negative-film-type != "slide";
+            primary: root.picking == "Negative";
+            clicked => { root.pick-started("Negative"); }
+        }
+    }
+    // A base moved by hand is a manual base, not a sampled one.
+    base-r-slider := EditSlider {
+        label: @tr("Base red");
+        enabled: root.negative-enabled && root.negative-film-type != "slide";
+        minimum: 0;
+        maximum: 1;
+        default: 1;
+        step: 0.01;
+        steps: Steps.hundredths;
+        value <=> root.negative-base-r;
+        text: round(root.negative-base-r * 100) / 100;
+        changed(v) => {
+            root.negative-base-source = "manual";
+            root.develop-changed();
+        }
+    }
+    base-g-slider := EditSlider {
+        label: @tr("Base green");
+        enabled: root.negative-enabled && root.negative-film-type != "slide";
+        minimum: 0;
+        maximum: 1;
+        default: 1;
+        step: 0.01;
+        steps: Steps.hundredths;
+        value <=> root.negative-base-g;
+        text: round(root.negative-base-g * 100) / 100;
+        changed(v) => {
+            root.negative-base-source = "manual";
+            root.develop-changed();
+        }
+    }
+    base-b-slider := EditSlider {
+        label: @tr("Base blue");
+        enabled: root.negative-enabled && root.negative-film-type != "slide";
+        minimum: 0;
+        maximum: 1;
+        default: 1;
+        step: 0.01;
+        steps: Steps.hundredths;
+        value <=> root.negative-base-b;
+        text: round(root.negative-base-b * 100) / 100;
+        changed(v) => {
+            root.negative-base-source = "manual";
+            root.develop-changed();
+        }
+    }
+    exposure-slider := EditSlider {
+        label: @tr("Exposure");
+        enabled: root.negative-enabled && root.negative-film-type != "slide";
+        minimum: -2;
+        maximum: 2;
+        default: 0;
+        step: 0.05;
+        steps: Steps.exposure;
+        value <=> root.negative-exposure;
+        text: (root.negative-exposure >= 0 ? "+" : "") + round(root.negative-exposure * 100) / 100 + " EV";
+        changed(v) => { root.develop-changed(); }
+    }
+    // Filtration runs the other way from the darkroom: plus
+    // brightens that channel in the positive. There is no color
+    // to balance on a black and white negative, and a slide is
+    // not converted at all, so the sliders rest while either
+    // type is chosen.
+    Text {
+        visible: root.negative-film-type == "color-negative";
+        text: @tr("Plus brightens that channel in the positive.");
+        color: Theme.text-secondary;
+        font-size: Theme.font-sm;
+        wrap: word-wrap;
+    }
+    balance-r-slider := EditSlider {
+        visible: root.negative-film-type == "color-negative";
+        label: @tr("Balance red");
+        enabled: root.negative-enabled;
+        minimum: -2;
+        maximum: 2;
+        default: 0;
+        step: 0.05;
+        steps: Steps.tone;
+        value <=> root.negative-balance-r;
+        text: (root.negative-balance-r >= 0 ? "+" : "") + round(root.negative-balance-r * 100) / 100 + " EV";
+        changed(v) => { root.develop-changed(); }
+    }
+    balance-g-slider := EditSlider {
+        visible: root.negative-film-type == "color-negative";
+        label: @tr("Balance green");
+        enabled: root.negative-enabled;
+        minimum: -2;
+        maximum: 2;
+        default: 0;
+        step: 0.05;
+        steps: Steps.tone;
+        value <=> root.negative-balance-g;
+        text: (root.negative-balance-g >= 0 ? "+" : "") + round(root.negative-balance-g * 100) / 100 + " EV";
+        changed(v) => { root.develop-changed(); }
+    }
+    balance-b-slider := EditSlider {
+        visible: root.negative-film-type == "color-negative";
+        label: @tr("Balance blue");
+        enabled: root.negative-enabled;
+        minimum: -2;
+        maximum: 2;
+        default: 0;
+        step: 0.05;
+        steps: Steps.tone;
+        value <=> root.negative-balance-b;
+        text: (root.negative-balance-b >= 0 ? "+" : "") + round(root.negative-balance-b * 100) / 100 + " EV";
+        changed(v) => { root.develop-changed(); }
+    }
+    // The points in density, the black the low end and the white the
+    // high, the white kept a step over the black; the frame measures
+    // them while Auto is on, so the slider rests then.
+    points-slider := RangeSlider {
+        // Negative: the slider whose two handles are the black and the white point
+        label: @tr("Points");
+        low-label: @tr("Black");
+        high-label: @tr("White");
+        enabled: root.negative-enabled && !root.negative-auto-black-white && root.negative-film-type != "slide";
+        minimum: 0;
+        maximum: 4;
+        low-default: 0;
+        high-default: 2;
+        gap: 0.05;
+        step: 0.05;
+        steps: Steps.twentieths;
+        low <=> root.negative-black;
+        high <=> root.negative-white;
+        low-text: round(root.negative-black * 100) / 100;
+        high-text: round(root.negative-white * 100) / 100;
+        changed(black, white) => { root.develop-changed(); }
+    }
+    Toggle {
+        label: @tr("Auto black and white points");
+        enabled: root.negative-enabled && root.negative-film-type != "slide";
+        checked <=> root.negative-auto-black-white;
+        toggled => { root.develop-changed(); }
+    }
+    roll-buttons := VerticalLayout {
+        spacing: Theme.space-2;
+        padding-top: Theme.space-1;
+        PanelButton {
+            text: @tr("Use this base for the roll");
+            enabled: root.negative-enabled && root.negative-film-type != "slide";
+            clicked => { root.apply-to-roll(); }
+        }
+    }
+    // The format limit, stated in the section: raw scans and
+    // 16-bit TIFFs only. An 8-bit picture is not converted, and
+    // the frame stays a negative.
+    Text {
+        text: @tr("Raw scans and 16-bit TIFFs only.");
+        color: Theme.text-secondary;
+        font-size: Theme.font-sm;
+        wrap: word-wrap;
+    }
+}

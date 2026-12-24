@@ -1,0 +1,569 @@
+// The filmstrip along the foot of the window: the folder's frames in a
+// row, scrolled sideways by the wheel, the keys and a bar along its
+// foot.
+
+import { Theme } from "../theme.slint";
+import { StripPlace, Thumb, ThumbCell } from "../structs.slint";
+import { CellFit, CellFlag, CellStars, FrameDrag, KindPill, MarkFit, NameTip, ScrollBand, ThumbMarks, ThumbStack, ThumbTag } from "../controls.slint";
+
+export component Filmstrip inherits Rectangle {
+    /// Filename of the hovered thumbnail, or empty when none is hovered.
+    in-out property <string> hovered-name;
+    /// Every row; the cells are drawn from `cells`, the rows on screen
+    /// and a margin, each placed by its row.
+    in property <[Thumb]> thumbs;
+    in property <[ThumbCell]> cells;
+    in-out property <int> selected;
+    in property <bool> queue-view: false;
+    /// A click on a frame, with Ctrl and Shift as they were held
+    /// when it was pressed.
+    callback frame-clicked(int, bool, bool);
+    /// Double-click on a frame (`row`, `alt` held). The first click
+    /// already fired `frame-clicked` to select the frame.
+    callback frame-double-clicked(int, bool);
+    /// A middle click on a frame: its sync onto the rest of the set.
+    callback frame-middle-clicked(int);
+    /// A right-click on a frame (or, on a Mac, a Control+click): the
+    /// row and where, in the window's logical pixels.
+    callback frame-menu(int, length, length);
+    /// How many frames dragging `row` would move (1 or selection size).
+    pure callback drag-count(int) -> int;
+    /// A frame (or selection) dropped onto a folder row in the tree.
+    callback frame-dropped-on-folder(int, int);
+    /// A frame (or selection) dropped onto a root row by its path.
+    callback frame-dropped-on-root(int, string);
+    /// A frame drag ended (dropped or canceled), so spring-loaded state restores.
+    callback frame-drag-ended();
+    /// A click on a stack's badge: the stack of that row opened or
+    /// closed.
+    callback stack-clicked(int);
+    /// A rating or a flag set on a cell's own line, by its row: "rating"
+    /// with 0 to 5 stars, "flag" with 0, 1 (pick) or 2 (reject).
+    callback cell-meta(int, string, int);
+    /// What a rest of the pointer on row `row`'s cell says: the file's
+    /// name and when it was taken. The bool is only the hover's, so
+    /// each rest asks again.
+    pure callback cell-info(int, bool) -> string;
+    /// Whether the frame menu is up: a press that closes it reaches
+    /// the cell under it too, and is not a click there.
+    pure callback menu-shown() -> bool;
+    /// Whether Control+click is a right-click, as on a Mac. Slint
+    /// calls the Mac's Command key `control` and its Control key
+    /// `meta`, so it is `meta` held that is asked for.
+    in property <bool> ctrl-click-menu;
+    /// For a snapshot (`--menu`): the row to open the menu over, as
+    /// if right-clicked in its middle; -1 for none.
+    in property <int> menu-at: -1;
+    changed menu-at => {
+        if (self.menu-at >= 0 && self.menu-at < self.thumbs.length) {
+            let p = self.strip-place(self.menu-at, self.shape);
+            self.frame-menu(self.menu-at,
+                strip.absolute-position.x + strip.content-x + p.x + p.width / 2,
+                strip.absolute-position.y + strip.height / 2);
+        }
+    }
+    in property <int> meta-stars;
+    /// The layout's number, which changes as the rows' shapes come in:
+    /// passed with each question so a binding asks again.
+    in property <int> shape;
+    /// Where row `row`'s cell is along the row, its width, and its
+    /// picture in it (the ring's inset from the cell's left and the
+    /// picture's width), at layout `shape`; and the row's whole length,
+    /// both pads included.
+    pure callback strip-place(int, int) -> StripPlace;
+    pure callback strip-length(int) -> length;
+    /// The pictures' height, and the ring each is inset by inside its
+    /// frame; a frame narrower than its cell sits at the place's inset.
+    in property <length> strip-photo;
+    in property <length> strip-ring;
+    in property <length> strip-pad;
+    /// A cell's height: the picture in its ring and the lines above and
+    /// below it.
+    in property <length> cell-h;
+    /// The padding under the cells, where the scroll bar runs: the
+    /// pad, or more for a thumb too wide for it.
+    in property <length> strip-foot;
+    /// Scroll the strip by a wheel's delta, kept within its ends.
+    function strip-scroll(by: length) {
+        strip.content-x = min(0px, max(strip.width - strip.content-width, strip.content-x + by));
+    }
+    /// How far the strip can be scrolled: the row less what is on
+    /// screen, the bar's range.
+    property <length> strip-max: max(0px, strip.content-width - strip.width);
+    /// Scroll the strip to `to` along the row, held to its range: the
+    /// bar's drag and its track.
+    function strip-scroll-to(to: length) {
+        strip.content-x = -clamp(to, 0px, root.strip-max);
+    }
+    callback strip-relay();
+    callback strip-renew();
+    callback strip-report();
+    callback focus-keys();
+    /// The scroll bar's thumb, asked of the grid's arithmetic along
+    /// the strip's width, and whether it is awake after a scroll.
+    pure callback bar-length(length, length) -> length;
+    pure callback bar-offset(length, length, length) -> length;
+    pure callback bar-drag(length, length, length, length) -> length;
+    in-out property <bool> bar-awake;
+    // The Flickable's scroll and extent, for App's reveal and report,
+    // which read and set them through this component's id.
+    in-out property <length> content-x <=> strip.content-x;
+    out property <length> content-width: strip.content-width;
+
+    height: root.strip-pad + root.cell-h + root.strip-foot;
+    // A list of another length: the window lays the strip out afresh
+    // from its start, or holds it still when frames were only taken
+    // out. Its length changing as shapes come in is neither, and the
+    // window holds the scroll still under those.
+    property <int> count: root.thumbs.length;
+    changed count => { root.strip-renew(); }
+    background: Theme.surface;
+    Rectangle { y: 0; height: 1px; width: 100%; background: Theme.border; }
+    // A wheel over the strip scrolls it sideways. Slint's
+    // Flickable only takes a wheel along an axis it can
+    // move, and this one moves in x alone, so the vertical
+    // wheel is turned here: this TouchArea encloses the
+    // strip and sees what the thumbnails and the Flickable
+    // reject. Dragging is the Flickable's own, and it
+    // cancels the thumbnail's click once it takes over.
+    TouchArea {
+        scroll-event(e) => {
+            // Only the vertical wheel: one with a sideways
+            // component is the Flickable's, which has the
+            // room for it and takes it before this is asked.
+            if (e.delta-y == 0px) { return reject; }
+            root.strip-scroll(e.delta-y);
+            return accept;
+        }
+        strip := Flickable {
+            content-width: max(self.width, root.strip-length(root.shape));
+            // No room to move in y, or the Flickable takes the
+            // vertical wheel for itself: its content would
+            // otherwise be the row's preferred height, a few
+            // pixels taller than the strip, and a wheel would
+            // nudge the thumbnails up instead of along.
+            content-height: self.height;
+            // Disable mouse-drag panning so clicking a thumbnail always
+            // selects; wheel, trackpad, scrollbar, and touch still scroll.
+            mouse-drag-pan-enabled: false;
+            changed content-x => { root.strip-report(); }
+            // The first layout, and a new width.
+            changed width => { root.strip-relay(); }
+            // An open stack's band, as the grid draws one: a ground
+            // under each member's cell, reaching half the gap to its
+            // neighbors so the run reads as one, its ends rounded.
+            // Under the cells, a walk of its own.
+            for c in root.cells: Rectangle {
+                property <StripPlace> p: root.strip-place(c.row, root.shape);
+                property <bool> first: c.thumb.stack-place == 1;
+                property <bool> last: c.thumb.stack-place == c.thumb.stack;
+                property <length> reach: 4px;
+                visible: c.thumb.stack > 1 && c.thumb.stack-open;
+                x: self.p.x - self.reach;
+                y: root.strip-pad - self.reach;
+                width: self.p.width + 2 * self.reach;
+                height: root.cell-h + 2 * self.reach;
+                background: Theme.border;
+                border-top-left-radius: self.first ? Theme.radius-md : 0;
+                border-bottom-left-radius: self.first ? Theme.radius-md : 0;
+                border-top-right-radius: self.last ? Theme.radius-md : 0;
+                border-bottom-right-radius: self.last ? Theme.radius-md : 0;
+            }
+            // Each cell where its row puts it, its picture's shape at
+            // the row's height or the floor its lines need: the name's
+            // line across the cell, the picture in the ring, centered
+            // when the cell is wider, and the stars' line across the
+            // cell under it, a gap between cells.
+            for c in root.cells: cell := Rectangle {
+                property <int> i: c.row;
+                property <Thumb> t: c.thumb;
+                property <StripPlace> p: root.strip-place(self.i, root.shape);
+                x: self.p.x;
+                y: root.strip-pad;
+                width: self.p.width;
+                height: root.cell-h;
+                // The current frame, and the set it is one of: every
+                // frame in the set wears a full ring round its picture,
+                // the set's the accent at 60%, the current one's the
+                // accent itself (Light's darker blue on Light).
+                property <bool> on: i == root.selected;
+                property <bool> in-set: on || t.chosen;
+                property <length> ring: root.strip-ring;
+                // To a screen reader an item of the strip named by its
+                // file, chosen or not, whose press picks it as a click
+                // does.
+                accessible-role: list-item;
+                accessible-label: t.name;
+                // Its key, for automation: its row in the frames.
+                accessible-id: i;
+                accessible-item-selectable: true;
+                accessible-item-selected: in-set;
+                accessible-action-default => {
+                    root.focus-keys();
+                    root.frame-clicked(i, false, false);
+                }
+                property <length> photo-h: root.strip-photo;
+                property <length> photo-w: self.p.photo;
+                // The lines above and below the picture, each 2 px clear
+                // of its ring. The words and glyphs on them are the
+                // grid's sizes.
+                property <length> rail-h: 16px;
+                property <length> rail-gap: 2px;
+                property <length> frame-y: self.rail-h + self.rail-gap;
+                property <length> bot-y: self.frame-y + self.photo-h + 2 * self.ring + self.rail-gap;
+                // The lines run the cell's width, in from its edges,
+                // whatever the picture's.
+                property <length> line-x: 3px;
+                property <length> line-w: max(0px, self.width - 2 * self.line-x);
+                // Where the picture is, for the marks on its corners.
+                property <length> pic-x: self.p.inset + self.ring;
+                property <length> pic-y: self.frame-y + self.ring;
+                // A labeled frame's whole cell tinted toward its label,
+                // as the grid's plate is.
+                background: t.label == 0 ? transparent : Theme.plate-tint(Theme.surface, t.label);
+                border-radius: Theme.radius-sm;
+                // The ring and the hover's ground hug the picture.
+                frame := Rectangle {
+                    x: cell.p.inset;
+                    y: cell.frame-y;
+                    width: photo-w + 2 * ring;
+                    height: photo-h + 2 * ring;
+                    border-radius: Theme.radius-sm;
+                    background: tt.has-hover && !in-set ? Theme.hover : transparent;
+                    border-width: in-set ? 2px : 0;
+                    border-color: on ? Theme.accent-text : Theme.selection-ring;
+                    animate background { duration: Theme.quick; }
+                    // The picture, inset by the ring alone.
+                    Image {
+                        x: ring;
+                        y: ring;
+                        width: photo-w;
+                        height: photo-h;
+                        source: t.image;
+                        // A frame whose root is offline: there, but not
+                        // to be had until the drive is back. A rejected
+                        // frame recedes too, less far.
+                        opacity: t.offline ? 0.4 : (t.flag == 2 ? CellFit.rejected-opacity : 1);
+                        image-fit: contain;
+                    }
+                    // Where the picture would be, as the grid marks it.
+                    if t.failed: Rectangle {
+                        x: ring;
+                        y: ring;
+                        width: photo-w;
+                        height: photo-h;
+                        border-radius: Theme.radius-sm;
+                        border-width: 1px;
+                        border-color: Theme.border-strong;
+                        Text {
+                            text: @tr("Unreadable");
+                            color: Theme.text-muted;
+                            font-size: Theme.font-xs;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                // The top line: the file's name without its extension,
+                // cut short to the cell, and its kind at its right,
+                // "NEF", or "NEF + JPG" for a raw with the camera's JPEG
+                // beside it.
+                cell-kind := KindPill {
+                    visible: t.kind != "";
+                    kind: t.kind;
+                    paired: t.paired;
+                    lit: on;
+                    glyph: CellFit.badge-glyph;
+                    x: cell.line-x + cell.line-w - self.width;
+                    y: (cell.rail-h - self.height) / 2;
+                }
+                name-text := Text {
+                    // Said by the cell, which it names.
+                    accessible-role: none;
+                    x: cell.line-x;
+                    y: 0;
+                    width: max(0px, cell.line-w - (t.kind != "" ? cell-kind.width + 4px : 0px));
+                    height: cell.rail-h;
+                    text: t.stem;
+                    color: in-set || t.label > 0 ? Theme.text : Theme.text-secondary;
+                    font-size: Theme.font-xs;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                // On the picture's corners, to read and not to click: a
+                // version's name at its top left, the status marks at its
+                // top right.
+                marks := ThumbMarks {
+                    x: cell.pic-x + photo-w - self.width - 2px;
+                    y: cell.pic-y + 2px;
+                    edited: t.edited;
+                    cropped: t.cropped;
+                    denoised: t.denoised;
+                    collected: t.collected;
+                    behind: t.behind;
+                    unmade: t.unmade;
+                    shows: t.shows;
+                    glyph: MarkFit.glyph(photo-h);
+                }
+                if t.version != "": ThumbTag {
+                    x: cell.pic-x + 2px;
+                    y: cell.pic-y + 2px;
+                    name: t.version;
+                    glyph: MarkFit.words(photo-h);
+                    most: max(0px, photo-w - 4px - (marks.visible ? marks.width + 3px : 0px));
+                }
+                // The pointer over the marks, which say their own words.
+                property <bool> over-marks: marks.visible
+                    && tt.mouse-x >= marks.x && tt.mouse-x < marks.x + marks.width
+                    && tt.mouse-y >= marks.y && tt.mouse-y < marks.y + marks.height;
+                // Under the pointer, what the marks say of the picture:
+                // the cell's press reads the pointer, so the marks take
+                // none.
+                if marks.visible: NameTip {
+                    x: marks.x;
+                    y: marks.y;
+                    width: marks.width;
+                    height: marks.height;
+                    name: marks.tip;
+                    cut: true;
+                    row-hover: tt.has-hover;
+                    shape: root.shape;
+                    hover: tt.has-hover && cell.over-marks;
+                    pointer-x: tt.mouse-x;
+                    pointer-y: tt.mouse-y;
+                    downs: tt.downs;
+                    scroll: strip.content-x;
+                    quiet: root.menu-shown();
+                }
+                // A rest on the cell says its file's name and when it
+                // was taken, above the cell. Kept off the marks, which
+                // say their own. Asked only of the cell under the
+                // pointer: the tip watches its name, so a name bound
+                // outright would be asked of every cell made.
+                NameTip {
+                    y: -52px;
+                    width: parent.width;
+                    height: 0px;
+                    name: tt.has-hover ? root.cell-info(i, true) : "";
+                    cut: true;
+                    row-hover: tt.has-hover;
+                    shape: root.shape;
+                    hover: tt.has-hover && !cell.over-marks;
+                    pointer-x: tt.mouse-x;
+                    pointer-y: tt.mouse-y;
+                    downs: tt.downs;
+                    scroll: strip.content-x;
+                    quiet: root.menu-shown();
+                }
+                // `clicked` carries no modifiers, so the press
+                // says which were held and the click reads them.
+                // A right-click asks for the menu on the press,
+                // as a desktop's menus open; a Mac's
+                // Control+click is one, and its click is then
+                // not also a click.
+                tt := TouchArea {
+                    changed has-hover => {
+                        if (self.has-hover) {
+                            root.hovered-name = t.name;
+                        } else if (root.hovered-name == t.name) {
+                            root.hovered-name = "";
+                        }
+                    }
+                    property <bool> ctrl;
+                    property <bool> shift;
+                    property <bool> alt;
+                    property <bool> menu;
+                    property <bool> dragging;
+                    property <bool> dragged;
+                    property <length> down-x;
+                    property <length> down-y;
+                    property <int> drag-cancels: FrameDrag.cancels;
+                    changed drag-cancels => {
+                        if (self.dragging) {
+                            self.dragging = false;
+                            self.dragged = true;
+                        }
+                    }
+                    /// A middle press not closing a menu nor inside a
+                    /// left press, which a release over the cell with
+                    /// no left press under way makes a middle click:
+                    /// `clicked` is the left button's alone (§599). A
+                    /// cancel (the grab lost) forgets it.
+                    property <bool> middle;
+                    /// Presses of any button, for the name's tip.
+                    property <int> downs;
+                    mouse-cursor: self.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
+                    moved => {
+                        if (root.queue-view || self.menu || !self.pressed) { return; }
+                        if (!self.dragging && abs(self.mouse-x - self.down-x) + abs(self.mouse-y - self.down-y) > 8px) {
+                            self.dragging = true;
+                            FrameDrag.source-row = i;
+                            FrameDrag.count = root.drag-count(i);
+                            FrameDrag.active = true;
+                        }
+                        if (self.dragging) {
+                            FrameDrag.x = self.absolute-position.x + self.mouse-x;
+                            FrameDrag.y = self.absolute-position.y + self.mouse-y;
+                        }
+                    }
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.cancel) {
+                            self.middle = false;
+                            if (self.dragging) {
+                                self.dragging = false;
+                                FrameDrag.active = false;
+                                FrameDrag.target-row = -1;
+                                FrameDrag.target-root = "";
+                                FrameDrag.target-name = "";
+                                FrameDrag.source-row = -1;
+                                root.frame-drag-ended();
+                            }
+                        }
+                        if (e.button == PointerEventButton.middle) {
+                            if (e.kind == PointerEventKind.down) {
+                                self.middle = !root.menu-shown() && !self.pressed;
+                            } else if (e.kind == PointerEventKind.up && self.middle) {
+                                self.middle = false;
+                                if (!self.pressed && !self.dragging
+                                        && self.mouse-x >= 0 && self.mouse-x < self.width
+                                        && self.mouse-y >= 0 && self.mouse-y < self.height) {
+                                    root.frame-middle-clicked(i);
+                                }
+                            }
+                        }
+                        if (e.kind == PointerEventKind.up && self.dragging) {
+                            let target = FrameDrag.target-row;
+                            let target-root = FrameDrag.target-root;
+                            self.dragging = false;
+                            self.dragged = true;
+                            FrameDrag.active = false;
+                            FrameDrag.target-row = -1;
+                            FrameDrag.target-root = "";
+                            FrameDrag.target-name = "";
+                            FrameDrag.source-row = -1;
+                            if (target >= 0) {
+                                root.frame-dropped-on-folder(i, target);
+                            } else if (target-root != "") {
+                                root.frame-dropped-on-root(i, target-root);
+                            }
+                            root.frame-drag-ended();
+                            return;
+                        }
+                        if (e.kind == PointerEventKind.down) {
+                            self.downs += 1;
+                            self.dragged = false;
+                            self.dragging = false;
+                            self.down-x = self.mouse-x;
+                            self.down-y = self.mouse-y;
+                            let closing = root.menu-shown();
+                            self.menu = closing || e.button == PointerEventButton.right
+                                || (root.ctrl-click-menu && e.button == PointerEventButton.left
+                                    && e.modifiers.meta);
+                            if (closing && e.button == PointerEventButton.left
+                                && !(root.ctrl-click-menu && e.modifiers.meta)) {
+                                // The press closed the menu: nothing more.
+                                return;
+                            }
+                            if (self.menu) {
+                                root.focus-keys();
+                                root.frame-menu(i, self.absolute-position.x + self.mouse-x,
+                                    self.absolute-position.y + self.mouse-y);
+                                return;
+                            }
+                            self.ctrl = e.modifiers.control;
+                            self.shift = e.modifiers.shift;
+                            self.alt = e.modifiers.alt;
+                        }
+                    }
+                    clicked => {
+                        if (self.menu || self.dragged) { return; }
+                        root.focus-keys();
+                        root.frame-clicked(i, self.ctrl, self.shift);
+                    }
+                    double-clicked => {
+                        if (self.menu || self.dragged) { return; }
+                        root.frame-double-clicked(i, self.alt);
+                    }
+                }
+                // The bottom line, after the cell's press so a click on
+                // it is its own: the stars at the left, and the flag and
+                // the stack's control at the right, set by a click under
+                // the pointer as the frame menu sets them.
+                property <bool> live: tt.has-hover || cell-stars.hovered || cell-flag.hovered;
+                // Where the two flags the pointer shows start, and whether
+                // five stars fit before them at the smallest they are
+                // drawn. On a narrow cell beside a stack's control they
+                // may not, and then the flags give way under the pointer
+                // (the frame menu and the keys still set them).
+                property <length> flags-at: cell-stack.x - (t.stack > 1 ? CellFit.stack-gap : 0px)
+                    - CellFit.flags-width(CellFit.max-glyph);
+                property <length> stars-room: self.flags-at - CellFit.stars-gap - self.line-x;
+                property <bool> flags-fit: CellFit.stars-fit(self.stars-room, root.meta-stars);
+                cell-stars := CellStars {
+                    x: cell.line-x;
+                    y: cell.bot-y + (cell.rail-h - self.height) / 2;
+                    rating: t.rating;
+                    stars: root.meta-stars;
+                    live: cell.live;
+                    menu-up: root.menu-shown();
+                    // Shrink on narrow stacked cells before colliding with hovered flags.
+                    glyph: min(CellFit.max-glyph, CellFit.stars-glyph(cell.stars-room, root.meta-stars));
+                    rated(n) => {
+                        root.focus-keys();
+                        root.cell-meta(i, "rating", n);
+                    }
+                }
+                // Open stacks place the collapse button on the top member only.
+                cell-stack := ThumbStack {
+                    flat: true;
+                    top-only: true;
+                    glyph: CellFit.badge-glyph;
+                    x: cell.line-x + cell.line-w - self.width;
+                    y: cell.bot-y + (cell.rail-h - self.height) / 2;
+                    count: t.stack;
+                    place: t.stack-place;
+                    open: t.stack-open;
+                    clicked => {
+                        root.focus-keys();
+                        root.stack-clicked(i);
+                    }
+                }
+                cell-flag := CellFlag {
+                    x: cell-stack.x - self.width - (t.stack > 1 ? CellFit.stack-gap : 0px);
+                    y: cell.bot-y + (cell.rail-h - self.height) / 2;
+                    visible: cell.flags-fit || !cell.live;
+                    flag: t.flag;
+                    live: cell.live && cell.flags-fit;
+                    menu-up: root.menu-shown();
+                    glyph: CellFit.max-glyph;
+                    flagged(f) => {
+                        root.focus-keys();
+                        root.cell-meta(i, "flag", f);
+                    }
+                }
+            }
+        }
+    }
+    // The scroll bar, the grid's along the strip's foot: in the
+    // strip's padding below the cells rather than the grid's wider
+    // band, so its track never covers a frame's ring and a frame keeps
+    // every pixel of its click. The thumb keeps its 4 px from the foot.
+    scroll-bar := ScrollBand {
+        horizontal: true;
+        y: parent.height - root.strip-foot;
+        width: parent.width;
+        height: root.strip-foot;
+        label: @tr("Strip scroll");
+        scroll: -strip.content-x;
+        max: root.strip-max;
+        awake <=> root.bar-awake;
+        scroll-to(to) => { root.strip-scroll-to(to); }
+        // Either wheel moves the strip along, as over the frames.
+        wheel(dx, dy, ctrl) => { root.strip-scroll(dy != 0px ? dy : dx); }
+        bar-length(a, b) => { return root.bar-length(a, b); }
+        bar-offset(a, b, c) => { return root.bar-offset(a, b, c); }
+        bar-drag(a, b, c, d) => { return root.bar-drag(a, b, c, d); }
+        menu-shown => { return root.menu-shown(); }
+        focus-keys => { root.focus-keys(); }
+    }
+}

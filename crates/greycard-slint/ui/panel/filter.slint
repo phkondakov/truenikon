@@ -1,0 +1,1273 @@
+// The browser's filter bar and its chips: the grid's header holds one
+// and the CULLING section another. The strip's bar has its own filter
+// button and popover, at the end of this file.
+
+import { PopMenu, PopItem, PopLine } from "../kit/menu.slint";
+import { Theme } from "../theme.slint";
+import { FilterChip, FacetChip, FacetRow, FilterMark, SortMenu } from "../structs.slint";
+import { PanelButton, TipArea, Typing, TextField } from "../controls.slint";
+import { IconButton, PopoverCard } from "../kit/mod.slint";
+import { FlagTray, StarRatingRow, ColorLabelSwatches } from "../widgets/rating-controls.slint";
+import { FilterPresets } from "../widgets/filter-presets.slint";
+import { FilterState, FilterPresetState } from "../stores/filters.slint";
+
+// The Sort button and its menu: at the end of the filter bar, and on
+// the grid's top row while the bar is put away. The button says what
+// the list is by and which way up, and opens the menu.
+export component SortButton inherits PanelButton {
+    in property <SortMenu> sort;
+    /// Raised from Rust, for a snapshot of the menu open: the button
+    /// on screen opens it and puts this back.
+    in-out property <bool> sort-shown;
+    in property <bool> takes-focus: true;
+    callback picked(int);
+    callback turned(bool);
+    callback released();
+    property <bool> want: root.sort-shown && root.takes-focus;
+    changed want => {
+        if (self.want) {
+            root.sort-shown = false;
+            sort-menu.open(0, self.height);
+        }
+    }
+    // A picture and no words, so the header's row keeps its chips at
+    // the editor's default width: the arrows say which way up, the tip
+    // at the pointer what by, and the menu checks both.
+    quiet: true;
+    words: root.sort.tip;
+    icon: root.sort.ways.length == 0 ? @image-url("../icons/arrow-up-down.svg")
+        : root.sort.descending ? @image-url("../icons/arrow-down-wide-narrow.svg")
+        : @image-url("../icons/arrow-up-narrow-wide.svg");
+    width: Theme.control-height;
+    accessible-role: button;
+    accessible-label: root.sort.tip;
+    clicked => {
+        root.released();
+        sort-menu.open(0, self.height);
+    }
+    sort-menu := PopMenu {
+        for name[i] in root.sort.entries: PopItem {
+            text: name;
+            checkable: true;
+            checked: i == root.sort.checked;
+            activated => { root.picked(i); }
+        }
+        if root.sort.ways.length > 0: PopLine { }
+        for way[i] in root.sort.ways: PopItem {
+            text: way;
+            checkable: true;
+            checked: (i == 1) == root.sort.descending;
+            activated => { root.turned(i == 1); }
+        }
+    }
+}
+
+// One of a column's values: a row to pick, its count beside it. A
+// click picks it alone, Ctrl (Cmd on a Mac) adds it to the picks or
+// takes it off, Shift picks the run to it, and Alt excludes it. In a
+// column of nested rows it is set in by its depth, and a triangle
+// before it opens the rows under it.
+component ValueRow inherits Rectangle {
+    in property <string> text;
+    in property <int> count;
+    in property <bool> on;
+    in property <bool> out;
+    in property <bool> tree;
+    in property <int> depth;
+    in property <bool> expandable;
+    in property <bool> expanded;
+    callback clicked(bool, bool, bool);
+    callback expand-toggled();
+    height: Theme.control-height - 6px;
+    border-radius: Theme.radius-sm;
+    background: root.out ? Theme.danger-surface
+        : root.on ? Theme.selection
+        : row-ta.has-hover ? Theme.hover
+        : transparent;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-description: root.out ? @tr("excluded") : "";
+    accessible-value: root.count;
+    accessible-action-default => { root.clicked(false, false, false); }
+    row-ta := TouchArea {
+        property <bool> ctrl;
+        property <bool> shift;
+        property <bool> alt;
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                self.ctrl = e.modifiers.control;
+                self.shift = e.modifiers.shift;
+                self.alt = e.modifiers.alt;
+            }
+        }
+        clicked => { root.clicked(self.ctrl, self.shift, self.alt); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-2 + root.depth * 12px;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-1;
+        if root.tree: Rectangle {
+            width: 12px;
+            if root.expandable: Rectangle {
+                Image {
+                    source: @image-url("../icons/chevron-right.svg");
+                    colorize: tri-ta.has-hover ? Theme.text : Theme.text-muted;
+                    width: 10px;
+                    height: 10px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    transform-rotation: root.expanded ? 90deg : 0deg;
+                    animate transform-rotation { duration: Theme.quick; }
+                }
+                tri-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.expand-toggled(); }
+                }
+            }
+        }
+        Text {
+            accessible-role: none;
+            text: root.text;
+            color: root.out ? Theme.warn-red : Theme.text;
+            font-size: Theme.font-xs;
+            font-weight: root.on || root.out ? Theme.weight-medium : Theme.weight-regular;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            accessible-role: none;
+            text: root.count;
+            color: Theme.text-muted;
+            font-size: Theme.font-xs;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// What the Library filter's open sections add under its tab row,
+// spelled out so the grid can size its header before the bar
+// is laid out: the field, the Attribute row, the columns at their six
+// rows, each with the gap above it.
+export global FilterRoom {
+    public pure function sections(text: bool, attribute: bool, metadata: bool) -> length {
+        return (text ? Theme.control-height + Theme.space-1 : 0px)
+            + (attribute ? Theme.control-height - 2px + Theme.space-1 : 0px)
+            + (metadata ? FilterRoom.column(6) + Theme.space-1 : 0px);
+    }
+    /// A column's height at `rows` rows: its head, the rule, the list,
+    /// and its border's padding.
+    public pure function column(rows: int) -> length {
+        return 2px + (Theme.control-height - 6px) + 1px + rows * (Theme.control-height - 6px);
+    }
+}
+
+// A word with a chevron that opens a menu: a column's facet.
+component MenuWord inherits Rectangle {
+    in property <string> text;
+    in property <string> name;
+    in property <bool> strong: false;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.name != "" ? root.name : root.text;
+    accessible-action-default => { root.clicked(); }
+    min-width: words.preferred-width + 14px;
+    horizontal-stretch: 0;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        spacing: 3px;
+        words := Text {
+            accessible-role: none;
+            text: root.text;
+            color: ta.has-hover || root.strong ? Theme.text : Theme.text-secondary;
+            font-size: Theme.font-xs;
+            font-weight: root.strong ? Theme.weight-medium : Theme.weight-regular;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Image {
+            source: @image-url("../icons/chevron-down.svg");
+            width: 9px;
+            height: 9px;
+            y: (parent.height - self.height) / 2;
+            colorize: ta.has-hover ? Theme.text : Theme.text-muted;
+        }
+    }
+}
+
+// A toggle of the Library filter: Text, Attribute, or Metadata,
+// each on or off by itself. On, it is filled; with criteria in force
+// while it is off, it shows a dot.
+export component FilterTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> open;
+    in property <bool> in-force;
+    callback clicked();
+    height: Theme.control-height - 6px;
+    min-width: tab-words.preferred-width + 2 * Theme.space-2 + (root.in-force ? 9px : 0px);
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-sm;
+    background: root.open ? Theme.raised : tab-ta.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.open;
+    accessible-description: root.in-force && !root.open
+        // Spoken: a Library filter tab whose criteria apply while it is shut
+        ? @tr("in use") : "";
+    accessible-action-default => { root.clicked(); }
+    tab-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        spacing: 4px;
+        alignment: center;
+        tab-words := Text {
+            accessible-role: none;
+            text: root.text;
+            color: root.open ? Theme.text : Theme.text-secondary;
+            font-size: Theme.font-xs;
+            font-weight: root.open ? Theme.weight-medium : Theme.weight-regular;
+            vertical-alignment: center;
+        }
+        if root.in-force: Rectangle {
+            width: 5px;
+            height: 5px;
+            border-radius: 2.5px;
+            background: Theme.accent-text;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+}
+
+// A Metadata column: its facet, a menu of every facet and
+// Remove column, then All and the facet's values with their counts.
+export component FilterColumn inherits Rectangle {
+    in property <FacetRow> column;
+    in property <[FacetRow]> kinds;
+    in property <bool> removable: true;
+    in property <bool> seamless: false;
+    in property <bool> has-add: false;
+    in property <length> list-height: 6 * (Theme.control-height - 6px);
+    callback chosen(int);
+    callback removed();
+    callback added();
+    /// A value, by its key (empty for All), with Ctrl, Shift, and Alt.
+    callback value-clicked(string, bool, bool, bool);
+    /// A nested value's rows opened or shut, by its key.
+    callback value-expanded(string);
+    min-width: 120px;
+    border-radius: root.seamless ? 0px : Theme.radius-sm;
+    border-width: root.seamless ? 0px : 1px;
+    border-color: Theme.border;
+    background: root.seamless ? transparent : Theme.base;
+    VerticalLayout {
+        padding: root.seamless ? 0px : 1px;
+        Rectangle {
+            height: Theme.control-height - 6px;
+            HorizontalLayout {
+                padding-left: Theme.space-2;
+                padding-right: Theme.space-1;
+                column-head := MenuWord {
+                    text: root.column.name;
+                    // A Metadata column's header: the menu of facets it can show
+                    name: @tr("Column: {}", root.column.name);
+                    strong: true;
+                    clicked => { column-menu.open(0, self.height); }
+                    column-menu := PopMenu {
+                        for k in root.kinds: PopItem {
+                            text: k.name;
+                            checkable: true;
+                            checked: k.code == root.column.code;
+                            activated => { root.chosen(k.code); }
+                        }
+                        PopLine { }
+                        PopItem {
+                            // A Metadata column's menu
+                            text: @tr("Remove column");
+                            enabled: root.removable;
+                            activated => { root.removed(); }
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.has-add: IconButton {
+                    width: 20px;
+                    height: 20px;
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/plus.svg");
+                    icon-size: 12px;
+                    label: @tr("Add column");
+                    clicked => { root.added(); }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        Flickable {
+            height: root.list-height;
+            content-height: values.preferred-height;
+            values := VerticalLayout {
+                padding: root.seamless ? 2px : 0px;
+                for chip in root.column.chips: ValueRow {
+                    text: chip.text;
+                    count: chip.count;
+                    on: chip.on;
+                    out: chip.out;
+                    tree: root.column.tree;
+                    depth: chip.depth;
+                    expandable: chip.expandable;
+                    expanded: chip.expanded;
+                    clicked(c, s, a) => { root.value-clicked(chip.key, c, s, a); }
+                    expand-toggled => { root.value-expanded(chip.key); }
+                }
+            }
+        }
+    }
+}
+
+// The bar's count and buttons: the saved filters, Clear, and the Sort
+// button, at the end of the tab row over the grid, on a row of their
+// own in the CULLING section.
+component BarButtons inherits HorizontalLayout {
+    in property <int> shown;
+    in property <int> total;
+    in property <bool> on;
+    in property <bool> stacked;
+    in property <SortMenu> sort;
+    in property <bool> takes-focus;
+    in-out property <bool> sort-shown;
+    callback cleared();
+    callback released();
+    callback sort-picked(int);
+    callback sort-turned(bool);
+    spacing: Theme.space-2;
+    // The count, and in the CULLING section's bar the order in words
+    // (the arrows on the Sort button say which way up).
+    Text {
+        // Filter bar: frames shown of the frames in the folder
+        text: @tr("{} of {}", root.shown, root.total)
+            + (root.stacked && root.sort.label != "" ? " · " + root.sort.label : "");
+        color: root.on ? Theme.text : Theme.text-muted;
+        font-size: Theme.font-xs;
+        vertical-alignment: center;
+        horizontal-stretch: root.stacked ? 1 : 0;
+    }
+    // The saved filters: Save, and the dropdown naming the filter.
+    FilterPresets {
+        released => { root.released(); }
+    }
+    PanelButton {
+        // Filter bar: take every filter off
+        words: @tr("Clear the filter");
+        icon: @image-url("../icons/x.svg");
+        width: Theme.control-height;
+        enabled: root.on;
+        clicked => { root.cleared(); root.released(); }
+    }
+    SortButton {
+        sort: root.sort;
+        sort-shown <=> root.sort-shown;
+        takes-focus: root.takes-focus;
+        picked(i) => { root.sort-picked(i); }
+        turned(d) => { root.sort-turned(d); }
+        released => { root.released(); }
+    }
+}
+
+// A caption before a group of the Attribute section's chips.
+component GroupWord inherits Text {
+    color: Theme.text-muted;
+    font-size: Theme.font-xs;
+    vertical-alignment: center;
+    min-width: self.preferred-width;
+}
+
+// The Attribute section's Type menu: a button naming the file
+// types shown, lit while it asks something, and a menu of every file,
+// raws, every file but a raw, and under a line each format alone. It
+// keeps nothing itself: Rust reads and sets the File type chips the
+// Metadata section's column shows, so either says what the other set.
+component KindMenu inherits Rectangle {
+    property <bool> asks: FilterState.kind-current != "";
+    // Before Rust has said anything: every file.
+    property <string> words: FilterState.kind-label != "" ? FilterState.kind-label
+        // The Attribute section's Type menu: every file type shown
+        : @tr("All");
+    width: kind-row.preferred-width;
+    height: Theme.control-height-sm;
+    border-radius: Theme.radius-sm;
+    border-width: 1px;
+    border-color: root.asks ? Theme.accent-muted : Theme.border;
+    background: root.asks ? Theme.selection
+        : kind-ta.pressed ? Theme.pressed
+        : kind-ta.has-hover ? Theme.hover
+        : Theme.raised;
+    // The Attribute section: the file types' menu, to a screen reader
+    accessible-label: @tr("File type");
+    accessible-role: button;
+    accessible-value: root.words;
+    accessible-action-default => { kind-pop.open(0px, self.height + 2px); }
+    kind-row := HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-1 + 2px;
+        spacing: Theme.space-1;
+        Text {
+            accessible-role: none;
+            text: root.words;
+            color: root.asks ? Theme.accent-text : Theme.text;
+            font-size: Theme.font-xs;
+            font-weight: Theme.weight-medium;
+            vertical-alignment: center;
+        }
+        Image {
+            accessible-role: none;
+            source: @image-url("../icons/chevron-down.svg");
+            colorize: root.asks ? Theme.accent-text : Theme.text-muted;
+            width: 11px;
+            height: 11px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    kind-ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { kind-pop.open(0px, parent.height + 2px); }
+    }
+    kind-pop := PopMenu {
+        PopItem {
+            // The Attribute section's Type menu: every file type
+            text: @tr("All");
+            checkable: true;
+            checked: FilterState.kind-current == "";
+            activated => { FilterState.kind-picked(""); }
+        }
+        PopItem {
+            // The Attribute section's Type menu: raws, a raw paired with a JPEG among them
+            text: @tr("Raw");
+            checkable: true;
+            checked: FilterState.kind-current == "raw";
+            activated => { FilterState.kind-picked("raw"); }
+        }
+        PopItem {
+            // The Attribute section's Type menu: every file but a raw
+            text: @tr("Not raw");
+            checkable: true;
+            checked: FilterState.kind-current == "!raw";
+            activated => { FilterState.kind-picked("!raw"); }
+        }
+        PopLine { }
+        for f in FilterState.kind-formats: PopItem {
+            text: f.label;
+            checkable: true;
+            checked: FilterState.kind-current == f.key;
+            activated => { FilterState.kind-picked(f.key); }
+        }
+    }
+}
+
+// The Attribute section: the flags, the rating, the labels, and the
+// kind, a group each with its caption, along a row over the grid and a
+// group to a line in the CULLING section.
+component Attributes inherits Rectangle {
+    in property <bool> stacked;
+    in property <[FilterChip]> stars;
+    in property <[FilterChip]> flags;
+    in property <[FilterChip]> labels;
+    in property <bool> exact;
+    callback star-picked(int);
+    callback flag-toggled(int, bool);
+    callback label-toggled(int, bool);
+    callback exact-toggled();
+    callback facet-toggled(int, string, bool);
+    property <int> active-star: root.stars.length > 5 && root.stars[5].on ? 5
+        : root.stars.length > 4 && root.stars[4].on ? 4
+        : root.stars.length > 3 && root.stars[3].on ? 3
+        : root.stars.length > 2 && root.stars[2].on ? 2
+        : root.stars.length > 1 && root.stars[1].on ? 1
+        : 0;
+    property <length> line: Theme.control-height - 2px;
+    preferred-height: root.stacked
+        ? 4 * root.line + 3 * Theme.space-1
+        : root.line;
+    min-height: self.preferred-height;
+    // One layout for both shapes is not to be had: the row's groups are
+    // a line each when stacked. Both draw the same widgets
+    // (`FlagTray`, `StarRatingRow`, `ColorLabelSwatches`).
+    if !root.stacked: HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: start;
+        GroupWord {
+            // The Attribute section: the flags' group
+            text: @tr("Flag");
+        }
+        flag-chip := FlagTray {
+            y: (parent.height - self.height) / 2;
+            flags: root.flags;
+            compact: true;
+            toggled(idx, ctrl) => { root.flag-toggled(idx, ctrl); }
+        }
+        Rectangle { width: Theme.space-2; }
+        GroupWord {
+            // The Attribute section: the stars' group
+            text: @tr("Rating");
+        }
+        Rectangle {
+            width: 22px;
+            height: Theme.control-height-sm;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius-sm;
+            background: root.exact ? Theme.selection : (attr-op-ta.has-hover ? Theme.hover : Theme.raised);
+            border-width: 1px;
+            border-color: root.exact ? Theme.accent-muted : Theme.border;
+            accessible-role: button;
+            accessible-label: root.exact ? @tr("exactly") : @tr("or more");
+            accessible-checkable: true;
+            accessible-checked: root.exact;
+            accessible-action-default => { root.exact-toggled(); }
+            Text {
+                accessible-role: none;
+                text: root.exact ? "=" : "\u{2265}";
+                color: root.exact ? Theme.accent-text : Theme.text;
+                font-size: Theme.font-xs;
+                font-weight: Theme.weight-semibold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            attr-op-ta := TipArea {
+                words: root.exact ? @tr("exactly") : @tr("or more");
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.exact-toggled(); }
+            }
+        }
+        StarRatingRow {
+            y: (parent.height - self.height) / 2;
+            stars: root.stars;
+            active: root.active-star;
+            unrated: root.exact && root.active-star == 0;
+            picked(s) => { root.star-picked(s); }
+        }
+        if root.exact && root.active-star == 0: unrated-label := Text {
+            // Filter bar: shown beside the stars when = 0 filters to unrated frames
+            text: @tr("Unrated");
+            color: Theme.accent-text;
+            font-size: Theme.font-xs;
+            vertical-alignment: center;
+        }
+        Rectangle { width: Theme.space-2; }
+        GroupWord {
+            // The Attribute section: the color labels' group
+            text: @tr("Label");
+        }
+        ColorLabelSwatches {
+            labels: root.labels;
+            show-none: true;
+            swatch-size: 15px;
+            swatch-radius: 3.5px;
+            toggled(li, ctrl) => { root.label-toggled(li, ctrl); }
+        }
+        Rectangle { width: Theme.space-2; }
+        GroupWord {
+            // The Attribute section: the file types' group
+            text: @tr("Type");
+        }
+        kind-menu := KindMenu {
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    if root.stacked: VerticalLayout {
+        spacing: Theme.space-1;
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: start;
+            stacked-flag-chip := FlagTray {
+                y: (parent.height - self.height) / 2;
+                flags: root.flags;
+                compact: true;
+                toggled(idx, ctrl) => { root.flag-toggled(idx, ctrl); }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-1;
+            alignment: start;
+            Rectangle {
+                width: 22px;
+                height: Theme.control-height-sm;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-sm;
+                background: root.exact ? Theme.selection : (st-op-ta.has-hover ? Theme.hover : Theme.raised);
+                border-width: 1px;
+                border-color: root.exact ? Theme.accent-muted : Theme.border;
+                accessible-role: button;
+                accessible-label: root.exact ? @tr("exactly") : @tr("or more");
+                accessible-checkable: true;
+                accessible-checked: root.exact;
+                accessible-action-default => { root.exact-toggled(); }
+                Text {
+                    accessible-role: none;
+                    text: root.exact ? "=" : "\u{2265}";
+                    color: root.exact ? Theme.accent-text : Theme.text;
+                    font-size: Theme.font-xs;
+                    font-weight: Theme.weight-semibold;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                st-op-ta := TipArea {
+                    words: root.exact ? @tr("exactly") : @tr("or more");
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { root.exact-toggled(); }
+                }
+            }
+            StarRatingRow {
+                y: (parent.height - self.height) / 2;
+                stars: root.stars;
+                active: root.active-star;
+                unrated: root.exact && root.active-star == 0;
+                picked(s) => { root.star-picked(s); }
+            }
+            if root.exact && root.active-star == 0: Text {
+                text: @tr("Unrated");
+                color: Theme.accent-text;
+                font-size: Theme.font-xs;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            ColorLabelSwatches {
+                labels: root.labels;
+                show-none: true;
+                swatch-size: 15px;
+                swatch-radius: 3.5px;
+                toggled(li, ctrl) => { root.label-toggled(li, ctrl); }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: start;
+            stacked-kind-menu := KindMenu {
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+}
+
+// The Library filter: the tabs Text, Attribute, and Metadata, the count
+// and the bar's buttons; under them the sections open. Over the grid
+// the sections lie as rows and the columns side by side; in the
+// CULLING section (`stacked`) the buttons go to a row of their own and
+// the columns go one under another.
+export component FilterBar inherits Rectangle {
+    in property <int> most-columns: 6;
+    in property <bool> text-open;
+    in property <bool> attribute-open;
+    in property <bool> metadata-open;
+    /// A section's toggle: the owner flips the one named in its set.
+    callback toggled(string);
+    in property <bool> stacked: false;
+    /// Draw the tab and buttons row at the top of the bar: false when
+    /// `LibraryBar` renders them in its single header row, leaving only
+    /// the open filter drawers here.
+    in property <bool> show-tabs: true;
+    /// Whether this bar is the one on screen.
+    in property <bool> takes-focus: true;
+    /// The field is done with: the window's keys want it back.
+    callback released();
+    in property <SortMenu> sort;
+    callback sort-picked(int);
+    callback sort-turned(bool);
+    in-out property <bool> sort-shown;
+    /// `FilterState.focus` held here, since a global's change runs no
+    /// `changed` of ours: a key's call for the field opens Text, takes
+    /// the focus to the field, and puts the call back, so each press is
+    /// one call.
+    property <bool> wanted: FilterState.focus;
+    function grab() {
+        FilterState.focus = false;
+        if (!root.text-open) {
+            root.toggled("text");
+        }
+        field.focus();
+        // A query already in the field is selected, so the next
+        // character replaces it: the key is usually pressed to look
+        // for something else.
+        field.select-all();
+    }
+    changed wanted => { if (root.wanted && root.takes-focus) { root.grab(); } }
+    init => { if (root.wanted && root.takes-focus) { root.grab(); } }
+    /// The section named turned on or off alone; the open ones stack in
+    /// the toggles' order whichever was opened first.
+    function tab(which: string) {
+        root.toggled(which);
+        root.released();
+    }
+    VerticalLayout {
+        spacing: 0px;
+        if !root.stacked && root.show-tabs: HorizontalLayout {
+            spacing: 2px;
+            Text {
+                // The Library filter's label, before its sections' toggles
+                text: @tr("Filters");
+                color: Theme.text-secondary;
+                font-size: Theme.font-xs;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+            }
+            Rectangle { width: Theme.space-1; }
+            text-tab := FilterTab {
+                // The Library filter's tab: the words looked for
+                text: @tr("Text");
+                open: root.text-open;
+                in-force: FilterState.text-in-force;
+                clicked => { root.tab("text"); }
+            }
+            attribute-tab := FilterTab {
+                // The Library filter's tab: flags, stars, labels, and the kind
+                text: @tr("Attribute");
+                open: root.attribute-open;
+                in-force: FilterState.attribute-in-force;
+                clicked => { root.tab("attribute"); }
+            }
+            metadata-tab := FilterTab {
+                // The Library filter's tab: the columns of facets
+                text: @tr("Metadata");
+                open: root.metadata-open;
+                in-force: FilterState.metadata-in-force;
+                clicked => { root.tab("metadata"); }
+            }
+            // Why the index has no facets yet, or how it is getting on.
+            if FilterState.facet-note != "": facet-note := Text {
+                text: FilterState.facet-note;
+                color: Theme.text-muted;
+                font-size: Theme.font-xs;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if FilterState.facet-note == "": Rectangle { horizontal-stretch: 1; }
+            if !root.stacked: BarButtons {
+                shown: FilterState.shown;
+                total: FilterState.total;
+                on: FilterState.on;
+                stacked: root.stacked;
+                sort: root.sort;
+                takes-focus: root.takes-focus;
+                sort-shown <=> root.sort-shown;
+                cleared => { FilterState.cleared(); }
+                released => { root.released(); }
+                sort-picked(i) => { root.sort-picked(i); }
+                sort-turned(d) => { root.sort-turned(d); }
+            }
+        }
+        // In the CULLING section the tabs share a tray the panel's width,
+        // without the "Filters" word.
+        if root.stacked: Rectangle {
+            height: Theme.control-height - 2px;
+            border-radius: Theme.radius-md;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.base;
+            HorizontalLayout {
+                padding: 2px;
+                spacing: 2px;
+                stacked-text-tab := FilterTab {
+                    horizontal-stretch: 1;
+                    text: @tr("Text");
+                    open: root.text-open;
+                    in-force: FilterState.text-in-force;
+                    clicked => { root.tab("text"); }
+                }
+                stacked-attribute-tab := FilterTab {
+                    horizontal-stretch: 1;
+                    text: @tr("Attribute");
+                    open: root.attribute-open;
+                    in-force: FilterState.attribute-in-force;
+                    clicked => { root.tab("attribute"); }
+                }
+                stacked-metadata-tab := FilterTab {
+                    horizontal-stretch: 1;
+                    text: @tr("Metadata");
+                    open: root.metadata-open;
+                    in-force: FilterState.metadata-in-force;
+                    clicked => { root.tab("metadata"); }
+                }
+            }
+        }
+        if root.stacked: Rectangle { height: Theme.space-1; }
+        if root.stacked: BarButtons {
+            shown: FilterState.shown;
+            total: FilterState.total;
+            on: FilterState.on;
+            stacked: root.stacked;
+            sort: root.sort;
+            takes-focus: root.takes-focus;
+            sort-shown <=> root.sort-shown;
+            cleared => { FilterState.cleared(); }
+            released => { root.released(); }
+            sort-picked(i) => { root.sort-picked(i); }
+            sort-turned(d) => { root.sort-turned(d); }
+        }
+        // The field is always made, shut to no height while Text is,
+        // so a key's call for it finds it on the press that opened it.
+        Rectangle {
+            height: root.text-open ? Theme.control-height + Theme.space-1 : 0px;
+            clip: true;
+            visible: root.text-open;
+            HorizontalLayout {
+                padding-top: Theme.space-1;
+                field := TextField {
+                    text <=> FilterState.text;
+                    // Filter bar's search hint; camera: and iso>= stay English
+                    placeholder-text: @tr("Name, keyword, or camera:R6 iso>=3200");
+                    // Named as its hint says.
+                    name: self.placeholder-text;
+                    height: Theme.control-height;
+                    max-width: root.stacked ? 100000px : 480px;
+                    horizontal-stretch: 1;
+                    edited(t) => { FilterState.text-edited(t); }
+                    accepted(t) => { root.released(); }
+                    changed has-focus => { Typing.box-focus(self.has-focus); }
+                    key-pressed(e) => {
+                        // Esc undoes the whole excursion in one press:
+                        // the words go and the window's keys have the
+                        // focus back, so the next 1 to 5 is a rating
+                        // again and not a character.
+                        if (e.text == Key.Escape) {
+                            self.text = "";
+                            FilterState.text-edited("");
+                            root.released();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+                if !root.stacked: Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        if root.attribute-open: Rectangle { height: Theme.space-1; }
+        if root.attribute-open: Attributes {
+            stacked: root.stacked;
+            stars: FilterState.stars;
+            flags: FilterState.flags;
+            labels: FilterState.labels;
+            exact: FilterState.exact;
+            star-picked(i) => { FilterState.star-picked(i); }
+            flag-toggled(i, x) => { FilterState.flag-toggled(i, x); }
+            label-toggled(i, x) => { FilterState.label-toggled(i, x); }
+            exact-toggled => { FilterState.exact-toggled(); }
+            facet-toggled(c, k, x) => { FilterState.facet-toggled(c, k, x); }
+        }
+        if root.metadata-open: Rectangle { height: Theme.space-1; }
+        if root.metadata-open && !root.stacked: Rectangle {
+            border-radius: Theme.radius-md;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.base;
+            clip: true;
+            HorizontalLayout {
+                padding: 1px;
+                spacing: 0px;
+                for col[i] in FilterState.columns: HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 0px;
+                    if i > 0: Rectangle {
+                        width: 1px;
+                        background: Theme.border;
+                    }
+                    FilterColumn {
+                        column: col;
+                        kinds: FilterState.facet-kinds;
+                        removable: FilterState.columns.length > 1;
+                        seamless: true;
+                        has-add: i == FilterState.columns.length - 1 && FilterState.columns.length < root.most-columns;
+                        horizontal-stretch: 1;
+                        chosen(c) => { FilterState.column-chosen(i, c); }
+                        removed => { FilterState.column-removed(i); }
+                        added => { FilterState.column-added(); root.released(); }
+                        value-clicked(k, c, s, a) => { FilterState.value-clicked(col.code, k, c, s, a); }
+                        value-expanded(k) => { FilterState.value-expanded(col.code, k); }
+                    }
+                }
+            }
+        }
+        if root.metadata-open && root.stacked: VerticalLayout {
+            spacing: Theme.space-1;
+            for col[i] in FilterState.columns: FilterColumn {
+                column: col;
+                kinds: FilterState.facet-kinds;
+                removable: FilterState.columns.length > 1;
+                list-height: 4 * (Theme.control-height - 6px);
+                chosen(c) => { FilterState.column-chosen(i, c); }
+                removed => { FilterState.column-removed(i); }
+                value-clicked(k, c, s, a) => { FilterState.value-clicked(col.code, k, c, s, a); }
+                value-expanded(k) => { FilterState.value-expanded(col.code, k); }
+            }
+            if FilterState.columns.length < root.most-columns: HorizontalLayout {
+                alignment: start;
+                PanelButton {
+                    // The Metadata section: one more column
+                    text: "+";
+                    // Named for a screen reader: the Metadata section's add button
+                    words: @tr("Add column");
+                    min-width: self.preferred-width;
+                    clicked => { FilterState.column-added(); root.released(); }
+                }
+            }
+        }
+    }
+}
+
+// Single item in the filter pill summary. Label swatches use their own
+// color; all other icons use `Theme.accent-text`.
+component MarkIcon inherits Rectangle {
+    in property <FilterMark> mark;
+    property <bool> icon: root.mark.kind == "pick" || root.mark.kind == "unflagged"
+        || root.mark.kind == "reject" || root.mark.kind == "text" || root.mark.kind == "facets";
+    property <bool> star: root.mark.kind == "stars" || root.mark.kind == "stars-exact";
+    property <bool> swatch: root.mark.kind == "label" || root.mark.kind == "no-label";
+    width: root.star ? 11px + stars-words.preferred-width
+        : root.mark.kind == "dot" ? 3px
+        : root.mark.kind == "more" ? more.preferred-width
+        : root.swatch ? 8px
+        : 10px;
+    height: 10px;
+    accessible-role: none;
+    Image {
+        visible: root.icon || root.star;
+        source: root.mark.kind == "pick" ? @image-url("../icons/flag-filled.svg")
+            : root.mark.kind == "unflagged" ? @image-url("../icons/flag.svg")
+            : root.mark.kind == "reject" ? @image-url("../icons/x.svg")
+            : root.mark.kind == "text" ? @image-url("../icons/search.svg")
+            : root.mark.kind == "facets" ? @image-url("../icons/columns-3.svg")
+            : @image-url("../icons/star.svg");
+        colorize: Theme.accent-text;
+        x: 0;
+        width: 10px;
+        height: 10px;
+    }
+    stars-words := Text {
+        visible: root.star;
+        x: 11px;
+        text: root.mark.kind == "stars" ? root.mark.value + "+" : root.mark.value;
+        color: Theme.accent-text;
+        font-size: 10px;
+        font-weight: Theme.weight-medium;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    Rectangle {
+        visible: root.swatch;
+        y: 1px;
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        // No label is an empty box in the accent, a label its color.
+        border-width: root.mark.kind == "no-label" ? 1px : 0px;
+        border-color: Theme.accent-text;
+        background: root.mark.kind == "label" ? Theme.label-color(root.mark.value) : transparent;
+    }
+    Rectangle {
+        visible: root.mark.kind == "dot";
+        y: 3.5px;
+        width: 3px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.accent-text;
+    }
+    more := Text {
+        visible: root.mark.kind == "more";
+        text: "\u{2026}";
+        color: Theme.accent-text;
+        font-size: 10px;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+}
+
+// Filmstrip bar filter control: icon button when inactive, summary pill with
+// clear button when active (or criteria count below 640 px), plus popover.
+export component StripFilter inherits Rectangle {
+    in property <length> bar-width: 800px;
+
+    property <bool> wide: root.bar-width >= 640px;
+    // True when the active filter matches a saved preset exactly.
+    property <bool> preset: FilterPresetState.current != "" && FilterPresetState.current != "none";
+    property <int> active-star: FilterState.stars.length > 5 && FilterState.stars[5].on ? 5
+        : FilterState.stars.length > 4 && FilterState.stars[4].on ? 4
+        : FilterState.stars.length > 3 && FilterState.stars[3].on ? 3
+        : FilterState.stars.length > 2 && FilterState.stars[2].on ? 2
+        : FilterState.stars.length > 1 && FilterState.stars[1].on ? 1
+        : 0;
+
+    width: FilterState.on ? pill.width : filter-btn.width;
+    property <bool> asked: FilterState.popover-shown;
+    changed asked => {
+        if (self.asked) {
+            FilterState.popover-shown = false;
+            pop.show();
+        }
+    }
+    height: Theme.control-height - 4px;
+
+    // Off: the filter icon alone.
+    filter-btn := Rectangle {
+        visible: !FilterState.on;
+        width: FilterState.on ? 0px : Theme.icon + 2 * Theme.space-1 + 6px;
+        height: parent.height;
+        border-radius: Theme.radius-sm;
+        background: button-ta.has-hover ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        accessible-role: button;
+        // The strip's bar: the button that opens its filter
+        accessible-label: @tr("Filter");
+        accessible-action-default => { pop.show(); }
+        Image {
+            source: @image-url("../icons/list-filter.svg");
+            colorize: button-ta.has-hover ? Theme.text : Theme.text-secondary;
+            width: Theme.icon;
+            height: Theme.icon;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        button-ta := TipArea {
+            // The strip's bar: the filter button, at the pointer
+            words: @tr("Filter");
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { pop.show(); }
+        }
+    }
+
+    // On: the pill. Its body opens the popover, its × clears.
+    pill := Rectangle {
+        visible: FilterState.on;
+        height: 22px;
+        y: (parent.height - self.height) / 2;
+        width: FilterState.on ? pill-row.preferred-width : 0px;
+        border-radius: self.height / 2;
+        background: Theme.selection;
+        border-width: 1px;
+        border-color: Theme.accent-muted;
+        pill-body := Rectangle {
+            x: 0;
+            width: parent.width - clear-box.width - 6px;
+            height: parent.height;
+            accessible-role: button;
+            // The strip's bar: the filter pill, opening the filter's controls
+            accessible-label: @tr("Filter");
+            accessible-description:
+                // Spoken: the filter pill, how many groups the filter asks of
+                @tr("{n} criterion in use" | "{n} criteria in use" % FilterState.criteria);
+            accessible-action-default => { pop.show(); }
+            body-ta := TipArea {
+                // The strip's bar: the filter pill's body, at the pointer
+                words: @tr("Filter");
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { pop.show(); }
+            }
+        }
+        pill-row := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 3px;
+            spacing: 5px;
+            Image {
+                source: @image-url("../icons/list-filter.svg");
+                colorize: Theme.accent-text;
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+            }
+            // A saved filter in force exactly: its name says it.
+            if root.wide && root.preset: pill-name := Text {
+                text: FilterPresetState.label;
+                color: Theme.accent-text;
+                font-size: Theme.font-xs;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+                overflow: elide;
+                max-width: 140px;
+            }
+            if root.wide && !root.preset: pill-marks := HorizontalLayout {
+                spacing: 4px;
+                for m in FilterState.summary: MarkIcon {
+                    mark: m;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            if !root.wide: pill-count := Text {
+                text: FilterState.criteria;
+                color: Theme.accent-text;
+                font-size: 10px;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 1px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.accent-muted;
+            }
+            clear-box := Rectangle {
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 8px;
+                background: clear-ta.has-hover ? Theme.hover : transparent;
+                animate background { duration: Theme.quick; }
+                accessible-role: button;
+                // The strip's bar: the × at the filter pill's end
+                accessible-label: @tr("Clear the filter");
+                accessible-action-default => { FilterState.cleared(); }
+                Image {
+                    accessible-role: none;
+                    source: @image-url("../icons/x.svg");
+                    colorize: Theme.accent-text;
+                    width: 9px;
+                    height: 9px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+                clear-ta := TipArea {
+                    // The strip's bar: the × at the filter pill's end, at the pointer
+                    words: @tr("Clear the filter");
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { FilterState.cleared(); }
+                }
+            }
+        }
+    }
+
+    property <length> pop-w: 380px;
+    property <length> pop-h: 144px;
+    pop := PopupWindow {
+        x: root.width - root.pop-w;
+        y: -root.pop-h - 4px;
+        width: root.pop-w;
+        height: root.pop-h;
+        close-policy: close-on-click-outside;
+        PopoverCard {
+            width: parent.width;
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                height: Theme.control-height - 4px;
+                Text {
+                    // The strip's filter popover: its title
+                    text: @tr("Filter");
+                    color: Theme.text-muted;
+                    font-size: Theme.font-xs;
+                    font-weight: Theme.weight-semibold;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                FilterPresets { show-save: false; }
+                if FilterState.on: strip-clear := PanelButton {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("Clear");
+                    quiet: true;
+                    clicked => { FilterState.cleared(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                height: 24px;
+                Text {
+                    width: 48px;
+                    text: @tr("Rating");
+                    color: Theme.text-muted;
+                    font-size: Theme.font-xs;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 24px;
+                    height: Theme.control-height-sm;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Theme.radius-sm;
+                    background: FilterState.exact ? Theme.selection : (op-ta.has-hover ? Theme.hover : Theme.raised);
+                    border-width: 1px;
+                    border-color: FilterState.exact ? Theme.accent-muted : Theme.border;
+                    accessible-role: button;
+                    accessible-label: FilterState.exact ? @tr("exactly") : @tr("or more");
+                    accessible-checkable: true;
+                    accessible-checked: FilterState.exact;
+                    accessible-action-default => { FilterState.exact-toggled(); }
+                    Text {
+                        accessible-role: none;
+                        text: FilterState.exact ? "=" : "\u{2265}";
+                        color: FilterState.exact ? Theme.accent-text : Theme.text;
+                        font-size: Theme.font-xs;
+                        font-weight: Theme.weight-semibold;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    op-ta := TipArea {
+                        words: FilterState.exact ? @tr("exactly") : @tr("or more");
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { FilterState.exact-toggled(); }
+                    }
+                }
+                StarRatingRow {
+                    y: (parent.height - self.height) / 2;
+                    stars: FilterState.stars;
+                    active: root.active-star;
+                    unrated: FilterState.exact && root.active-star == 0;
+                    star-size: 11px;
+                    cell-width: 14px;
+                    item-spacing: 3px;
+                    pad-x: 6px;
+                    picked(s) => { FilterState.star-picked(s); }
+                }
+                Text {
+                    text: FilterState.exact ? "= " + root.active-star
+                        : root.active-star == 0 ? "" : root.active-star + "+";
+                    color: Theme.text-muted;
+                    font-size: Theme.font-xs;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                height: 24px;
+                Text {
+                    width: 48px;
+                    text: @tr("Flag");
+                    color: Theme.text-muted;
+                    font-size: Theme.font-xs;
+                    vertical-alignment: center;
+                }
+                FlagTray {
+                    horizontal-stretch: 1;
+                    flags: FilterState.flags;
+                    compact: false;
+                    toggled(idx, ctrl) => { FilterState.flag-toggled(idx, ctrl); }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                height: 24px;
+                Text {
+                    width: 48px;
+                    text: @tr("Label");
+                    color: Theme.text-muted;
+                    font-size: Theme.font-xs;
+                    vertical-alignment: center;
+                }
+                ColorLabelSwatches {
+                    labels: FilterState.labels;
+                    show-none: true;
+                    swatch-size: 16px;
+                    swatch-radius: 4px;
+                    toggled(li, ctrl) => { FilterState.label-toggled(li, ctrl); }
+                }
+            }
+        }
+    }
+}
