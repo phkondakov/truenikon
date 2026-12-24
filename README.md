@@ -1,170 +1,38 @@
-# greycard
+# TRUENIKON
 
-A professional raw photo editor with accurate color, for Linux, macOS
-and Windows. Fast, and open source.
+An open-source macOS RAW photo editor (**Apple Silicon**, Nikon-focused workflow), forked from [greycard](https://github.com/jessolmstead/greycard) by [Jess Olmstead](https://github.com/jessolmstead). Free software under **GNU GPL v3**.
 
-[![greycard editing a mountain landscape: presets and history on the left, the picture in the middle, the histogram and Develop sliders on the right, the filmstrip along the bottom.](docs/images/develop.webp)](https://greycard.org)
+Original licenses and third-party notices are kept in `LICENSE` and `packaging/notices/`.
 
-I took my favorite parts of every editor I know and built the one I
-wanted to use. I'm a software engineer and a
-[photographer](https://jessolmstead.com), and greycard is already the
-editor I use for my own work. It's still early, and there's a lot more
-on the [roadmap](docs/roadmap.md). I'm not going to stop until it's a
-complete, battle-tested editor.
+## Why TRUENIKON
 
-**[Download](https://github.com/jessolmstead/greycard/releases/latest)** ·
-[User guide](docs/user-guide.md) ·
-[greycard.org](https://greycard.org)
+**TRUENIKON** (`net.kondakov.truenikon`) is a personal fork and packaging track built on top of `greycard` for fast Nikon RAW editing on Apple Silicon (tested on M4):
 
-## Highlights
+- **No NX Studio round-trips for editing:** `.NP3` profiles are auto-converted on import inside the app, so you do not need to open them in Nikon NX Studio just to edit.
+- **Unified RAW & JPEG profiles:** use the same profile across RAW and JPEG workflows in one place.
+- **Apple Silicon runtime & packaging:** bundled `libonnxruntime.dylib` and `libwebgpu_dawn.dylib` (`@loader_path`), CoreML (fp16) learned denoise (`denoise-v19.onnx` cached on first use), ad-hoc signed `TRUENIKON.app`, and UDZO `.dmg` (`TRUENIKON-1.0.0.dmg`).
 
-- **Camera color match.** Give it a varied set of frames from your
-  camera and it learns the camera's own JPEG look, such as Canon
-  Standard or Fujifilm Provia, as a look you can pick.
-  [How well it fits](docs/camera-match.md).
-- **Film, both ways.** Print a raw on simulated film stock and paper,
-  from Portra to Tri-X, or turn a camera scan of a negative into a
-  positive.
-- **Masks that do more.** Absolute white balance on a mask makes mixed
-  light easy, and the color mixer works inside a mask.
-- **Scopes for the mask:** parade, waveform, and vectorscope, which you
-  can limit to the masked area to get skin tones right.
-- **AI denoising on the raw sensor data.** I trained the model myself,
-  and it works a treat on Canon, Fujifilm GFX and X-Trans, Nikon,
-  Sony, and Panasonic.
-- **Your folders are the truth.** Edits live in a sidecar beside each
-  raw. The library index makes finding and filtering fast without
-  owning your photos.
-- **Works across machines.** Cull a shoot on a NAS from local
-  previews, and edit it on a laptop and a desktop: each save goes to
-  the NAS's copy, and edits made on both are joined, neither lost
-  ([how](docs/guide/archives.md#working-on-two-computers)).
-- **Local AI masks** for subjects, objects, skies, and people, down to
-  eyes, lips, hair, and clothing. All on your machine, and nothing
-  phones home: the network is used to fetch a model, the lens database,
-  or the film data when you first ask for one, and for the update check
-  you can turn off.
-- **Quick culling** from the camera's embedded previews, so getting
-  through a shoot is smooth.
-- **Merges in the editor.** A bracket to HDR, frames to a panorama, a
-  stack to one focus, handheld or not, each a linear DNG that edits
-  as a raw.
-- **Export from a script.** `greycard export IMG_0001.CR3 out.jpg`
-  writes a frame under its saved edit with no window, no GPU, and no
-  desktop, so it runs over SSH; give several frames and a folder for a
-  set, and a preset or a long edge as flags
-  ([the guide](docs/guide/export.md#from-the-command-line)).
-- **Fast and familiar.** Native Rust, Slint and the GPU, demosaic
-  included, so frames open quickly and sliders update as you drag. The
-  layout will feel at home if you're coming from Lightroom Classic, and
-  every panel and bar tucks away to leave the picture alone. Lightroom
-  presets load, and a Lightroom catalog comes across with its ratings,
-  edits, and collections.
-- **The best open source algorithms.** greycard is GPL, so parts of the
-  pipeline come straight from darktable and RawTherapee, credited in
-  each file.
+## Download & Install
 
-## Cameras
+- **macOS (Apple Silicon):** Download `TRUENIKON-1.0.0.dmg` from the [releases page](https://github.com/phkondakov/truenikon/releases/latest), open it, and drag **TRUENIKON** to `Applications`. Because the DMG is ad-hoc signed, on first launch you may need to allow it in *System Settings → Privacy & Security* or remove the quarantine attribute.
+- **Linux (experimental / contributors):** Building from source via Cargo works (Rust core + Slint UI), without CoreML:
+  - System dependencies (see `docs/building.md` for distro packages): `lcms2`, `fontconfig`, `wayland`, `xkbcommon`.
+  - Build: `cargo build --release -p greycard-ui -p greycard-cli`.
+  - Packaging scripts (`scripts/package.sh`, `scripts/appimage.sh`, `packaging/linux/AppRun`, `packaging/linux/greycard.xml`) still expect upstream `greycard` binary/asset names and need Linux host testing and PRs.
 
-It opens what [rawler](https://github.com/dnglab/dnglab) decodes
-([camera list](https://github.com/dnglab/dnglab/blob/main/SUPPORTED_CAMERAS.md)),
-and it's tested on Canon, Fujifilm GFX and X-Trans, Nikon, Sony,
-Panasonic, Olympus and OM System, Pentax, Leica, Ricoh, Samsung,
-Hasselblad X2D 100C, and GoPro HERO9 Black raws.
+## Upstream Features & Cameras
 
-## Not there yet
+Core RAW processing, masks, scopes, AI denoising, library indexing, and camera support come from [greycard](https://github.com/jessolmstead/greycard):
 
-- Nikon High Efficiency raws only open in a build from source with the
-  `nikon-he` feature. The format is licensed, and shipping its decoder
-  means royalties. I'm working on it.
-- The Windows installer and zip are signed from 0.14.1, but Windows
-  may still show a warning until the new signature is better known.
-- The Intel Mac build is new, and the generative remove is not
-  available on it.
-- There is a Windows on ARM build and installer, though a release
-  can still go out without them while they're new. Its AI features
-  run on the CPU alone, through a runtime it offers to download the
-  first time you use one, and I haven't run it on an ARM laptop
-  myself yet.
-- There is an ARM64 Linux tarball and AppImage, built on a hosted
-  runner. Its AI features run on the CPU alone, and I haven't run it
-  on an ARM machine myself, so how its GPU drawing fares on every
-  driver is unknown.
+- **Cameras:** Opens what `rawler` decodes; tested on Canon, Fujifilm GFX and X-Trans, Nikon, Sony, Panasonic, Olympus/OM System, Pentax, Leica, Ricoh, Samsung, Hasselblad, and GoPro RAWs.
+- **Nikon High Efficiency (HE):** Only available in a source build with the `nikon-he` feature enabled.
+- **Docs & notes:** [User guide](docs/user-guide.md) · [Building from source](docs/building.md) · [Contributing](CONTRIBUTING.md) · [Changelog](docs/changelog.md).
 
-## Install
+## Contributing & Feedback
 
-Download your system's file from the
-[releases page](https://github.com/jessolmstead/greycard/releases/latest).
-Unpack it, unless it's the Windows setup, which you just run.
+- Test `.NP3` conversions and Nikon RAW/JPEG files, and open an issue with camera model, logs, and repro steps.
+- Pull requests are welcome for Apple Silicon/macOS polish, Linux packaging/AppImage support, Slint UI, and docs.
 
-- **Linux:** `sh install.sh`, or take the `.AppImage` instead, make it
-  executable and run it (it needs FUSE, or `--appimage-extract-and-run`).
-  The `aarch64` files are for ARM64.
-- **macOS:** `brew install --cask greycard` with
-  [Homebrew](https://brew.sh), which adds the `greycard` command too.
-  Or open the `.dmg` and drag greycard to Applications (Apple silicon
-  or Intel, macOS 13.4 or newer); the `.tar.gz`'s `sh install.sh` also
-  adds the command. [Step by step](docs/testing-on-a-mac.md).
-- **Windows:** run the `-setup.exe`, which needs no administrator.
-  The `.zip` is the portable build: unpack it and run
-  `bin\greycard-ui.exe`. The `aarch64-windows` files are for Windows
-  on ARM.
+## License
 
-You'll want a GPU with Vulkan, or Metal on a Mac. Without one it
-still opens, drawing in software and developing on the CPU, but
-slowly. The generative remove also needs 16-bit floats in shaders,
-which NVIDIA cards before the GTX 16 and RTX 20 series lack; the
-patch fill works everywhere. The memory and disk it all needs are in
-the guide's [System requirements](docs/user-guide.md#system-requirements).
-[Building from source](docs/building.md) is a `cargo build --release`
-once the libraries are in, and one script for the AI runtime.
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io),
-certificate by [SignPath Foundation](https://signpath.org).
-
-Committer, reviewer, and approver:
-[Jess Olmstead](https://github.com/jessolmstead). Everyone else's
-work comes in as a pull request, and I review each one before it's
-merged.
-
-Privacy: greycard has no accounts, telemetry, or analytics. On its own
-it does one thing over the network: once a day at launch it asks GitHub
-whether there's a newer release, and you can turn that off in Settings.
-Everything else it downloads (AI models, the lens database, the film
-data, a CPU runtime) it asks about first. **Report a problem** opens a
-prefilled GitHub issue in your browser and sends nothing itself.
-
-## Feedback
-
-Bugs, feature requests, things you love or hate: please tell me. Use
-**Report a problem...** in the **Help** (**?**) menu at the right of
-the top bar, or
-[open an issue](https://github.com/jessolmstead/greycard/issues/new/choose).
-A raw that renders wrong, with the camera model, is the most useful
-thing you can send.
-
-For questions and chat there is a
-[Discord](https://discord.gg/ug3eJ5a9Jx). Bugs and requests are best
-as GitHub issues, so they don't get lost.
-
-## Support
-
-greycard is free and stays free. Donations are helpful but never
-expected: [GitHub Sponsors](https://github.com/sponsors/jessolmstead)
-or [ko-fi.com/jessolmstead](https://ko-fi.com/jessolmstead).
-
-## More
-
-- [User guide](docs/user-guide.md)
-- [Where greycard fits](docs/where-greycard-fits.md) next to Lightroom,
-  Capture One, darktable, RawTherapee, and others
-- [Changelog](docs/changelog.md)
-- [Design notes](docs/notes.md)
-- [Contributing](CONTRIBUTING.md)
-- [Translating](docs/translating.md): French and Dutch, and drafts in nine more
-  languages that want a native speaker's eye
-
-GPL-3.0-or-later. This product includes DNG technology under
-license by Adobe.
+GNU GPL v3 (`GPL-3.0-or-later`). This repository includes components derived from `greycard` and third-party open-source projects; see `LICENSE` and `packaging/notices/`.
