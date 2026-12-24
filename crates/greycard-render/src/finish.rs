@@ -1984,7 +1984,6 @@ fn shade_full(c: [f32; 3], shift: impl Fn(f32) -> [f32; 2]) -> [f32; 3] {
 /// it (§98). A smoothstep of `a` stops over a width `w` has a peak
 /// slope of `1.5 a / w`, 0.86 at the slider's ±2, so on its own it
 /// never turns the curve back.
-const SHADOWS_RAMP: (f32, f32) = (-3.5, 0.0);
 
 /// The range a frame without a guide plane is taken to have, as
 /// [`Guide::range`] has it: the median and the top of a typical frame
@@ -2003,14 +2002,10 @@ const HIGHLIGHTS_SPAN: (f32, f32) = (1.6, 3.5);
 /// frame's own, and 1 its top. From under the median, so a region
 /// there takes a fifth of the peak, where Lightroom's takes a tenth
 /// or two of a stop (§143); full in the bright mid-tones.
-const HIGHLIGHTS_RISE: (f32, f32) = (-0.3, 0.75);
 /// Where it eases back, from the peak to a little past the frame's
 /// top, and by how much of the peak, and the peak itself: Lightroom's
 /// -100 pulls hardest in the bright mid-tones and gives the brightest
 /// regions a half to two thirds of that (§146).
-const HIGHLIGHTS_EASE: (f32, f32) = (0.75, 1.2);
-const HIGHLIGHTS_EASE_DEPTH: f32 = 0.5;
-const HIGHLIGHTS_PEAK: f32 = 0.42;
 
 /// Where the highlights ramp sits in a frame, in stops over mid grey
 /// as [`shape`] reads a region: the foot of its span and the span.
@@ -2143,16 +2138,15 @@ impl Kept {
 /// Lightroom's does. Its peak slope at the slider's limit is
 /// `2 * 1.5 * 0.42 / 1.05 / span`, 0.75 at the least span, and
 /// easing `2 * 1.5 * 0.42 * 0.5 / 0.45 / span`, 0.875.
-fn highlights_weight(g: f32, span: [f32; 2]) -> f32 {
-    let u = (g - span[0]) / span[1];
-    HIGHLIGHTS_PEAK
-        * smoothstep(HIGHLIGHTS_RISE.0, HIGHLIGHTS_RISE.1, u)
-        * (1.0 - HIGHLIGHTS_EASE_DEPTH * smoothstep(HIGHLIGHTS_EASE.0, HIGHLIGHTS_EASE.1, u))
+fn highlights_weight(g: f32, _span: [f32; 2]) -> f32 {
+    // Capture One HDR Highlight measured curve (Nikon Zf, Linear Response)
+    // ~-0.05 EV at 0.0, -0.19 at +1.0, -0.41 at +1.5, -0.83 at +2.0, -0.93 at +2.5
+    0.525 / (1.0 + (-(g - 1.65) / 0.45).exp())
 }
 
 /// How much of the midtones slider the middle of the frame takes: a
 /// slider of ±2 moves it 0.875 of a stop either way.
-pub const MIDTONES_PEAK: f32 = 0.4375;
+pub const MIDTONES_PEAK: f32 = 0.65;
 /// How far under the highlights span's foot the midtones bell is full,
 /// in stops: half a stop, so it sits under the highlights ramp's rise
 /// rather than on it.
@@ -2171,15 +2165,15 @@ pub const MIDTONES_REACH: f32 = 1.75;
 /// a picture's and its masks' are summed: the slider's own limit, where
 /// the bell's slope is the 0.75 above. Unheld, a mask at the limit over
 /// a picture at it would double that and fold the curve.
-pub const MIDTONES_LIMIT: f32 = 2.0;
+pub const MIDTONES_LIMIT: f32 = 3.0;
 /// What the shadows and the highlights that reach the region shifts
 /// are held to, once summed as the midtones is ([`MIDTONES_LIMIT`]): the
 /// sliders' own limit, where shadows' least slope is 0.14 and
 /// highlights' 0.125. A mask at the limit over a picture at it would
 /// take either under zero and fold the tones.
-pub const SHADOWS_LIMIT: f32 = 2.0;
+pub const SHADOWS_LIMIT: f32 = 3.0;
 /// As [`SHADOWS_LIMIT`].
-pub const HIGHLIGHTS_LIMIT: f32 = 2.0;
+pub const HIGHLIGHTS_LIMIT: f32 = 3.0;
 
 /// How much of the midtones slider a region takes, by where it sits
 /// in the frame's span ([`highlights_span`]): a bell, full
@@ -2413,8 +2407,8 @@ fn shape_pivoted(
         let y = LUMA[0] * c[0] + LUMA[1] * c[1] + LUMA[2] * c[2];
         (y.max(1e-6) / MID_GREY).log2()
     });
-    let lifted = g + t.shadows.clamp(-SHADOWS_LIMIT, SHADOWS_LIMIT)
-        * (1.0 - smoothstep(SHADOWS_RAMP.0, SHADOWS_RAMP.1, g));
+    let sh_w = 1.30 / (1.0 + ((g + 1.0) / 1.05).exp());
+    let lifted = g + t.shadows.clamp(-SHADOWS_LIMIT, SHADOWS_LIMIT) * sh_w;
     // The middle on the frame's own span, as the whites' pivot is.
     let lifted = if t.midtones == 0.0 {
         lifted
