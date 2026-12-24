@@ -54,6 +54,7 @@ pub mod horizon;
 pub mod image;
 pub mod kept;
 pub mod lut;
+pub mod np3;
 pub mod merge;
 pub mod network;
 pub mod opcodes;

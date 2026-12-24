@@ -88,7 +88,7 @@ import { ChoiceSheet } from "panel/choice-sheet.slint";
 import { KeysSheet } from "panel/keys-sheet.slint";
 
 export component App inherits Window {
-    title: "greycard";
+    title: "TRUENIKON";
     icon: @image-url("../../../assets/icon/greycard.svg");
     // 800 high fits under the menu bar and above the Dock of a 13 or
     // 14 inch laptop, title bar and all; a screen with less has it cut
@@ -3117,6 +3117,8 @@ export component App inherits Window {
     in property <string> look-warning;
     in property <string> look-fitted;
     callback look-picked();
+    callback look-step-asked(int);
+    callback look-import-asked();
     callback look-hovered(string, bool);
     /// The look list taken off the screen with the pointer on it, which
     /// reports no leave: the panel hidden, another tab, the section
@@ -4392,6 +4394,12 @@ export component App inherits Window {
     out property <length> top-h: root.lightbox ? 0px : root.top-hidden ? Theme.edge-handle : Theme.top-bar;
     /// Height of the stacking banner row at the top of the center view.
     out property <length> banner-h: root.gpu-banner ? Theme.banner : 0px;
+    // Speed Edit (Capture One style)
+    in-out property <string> speed-key: "";
+    in-out property <string> speed-label: "";
+    in-out property <string> speed-value: "";
+    in-out property <length> speed-last-x: 0px;
+    in-out property <bool> speed-has-x: false;
     /// What Tab put away and will bring back. Rust holds the rule
     /// (`panes.rs`).
     in-out property <Panes> tab-kept;
@@ -5058,7 +5066,7 @@ export component App inherits Window {
             MenuSeparator { }
             MenuItem {
                 // Menu bar: File, or on a Mac the application menu's
-                title: @tr("Quit greycard");
+                title: @tr("Quit TRUENIKON");
                 role: quit;
                 activated => { root.menu-picked("quit"); }
             }
@@ -5622,7 +5630,7 @@ export component App inherits Window {
             }
             MenuItem {
                 // Menu bar: Help, or on a Mac the application menu's
-                title: @tr("About greycard");
+                title: @tr("About TRUENIKON");
                 role: about;
                 enabled: root.bar-free || root.settings-open;
                 activated => { root.menu-picked("about"); }
@@ -5650,6 +5658,13 @@ export component App inherits Window {
             root.shift-held = e.modifiers.shift;
             HeldKeys.modifiers = e.modifiers;
             HeldKeys.count += 1;
+            if (root.speed-key != "" && (e.text.to-lowercase() == root.speed-key)) {
+                root.speed-key = "";
+                root.speed-label = "";
+                root.speed-value = "";
+                root.speed-has-x = false;
+                return accept;
+            }
             if (root.alt-tap-released(e)) { return accept; }
             return root.hand-let-go(e.text) ? accept : reject;
         }
@@ -5675,6 +5690,48 @@ export component App inherits Window {
             // made from the same table, is every key there is.
             // Under a sheet, Tab and Shift+Tab go into it, whatever the
             // table binds them to (`sheet-tab`).
+            if (!e.modifiers.control && !e.modifiers.meta && !e.modifiers.alt && keys.has-focus) {
+                if (e.text == "q" || e.text == "Q") {
+                    root.speed-key = "q"; root.speed-label = "Exposure";
+                    root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
+                    root.speed-has-x = false; return accept;
+                }
+                if (e.text == "w" || e.text == "W") {
+                    root.speed-key = "w"; root.speed-label = "Contrast";
+                    root.speed-value = Math.round((root.contrast - 1.0) * 100) + "";
+                    root.speed-has-x = false; return accept;
+                }
+                if (e.text == "e" || e.text == "E") {
+                    root.speed-key = "e"; root.speed-label = "Exposure (Fine)";
+                    root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
+                    root.speed-has-x = false; return accept;
+                }
+                if (e.text == "r" || e.text == "R") {
+                    root.speed-key = "r"; root.speed-label = "Saturation";
+                    root.speed-value = Math.round(root.saturation * 100) + "";
+                    root.speed-has-x = false; return accept;
+                }
+                if (e.text == "a" || e.text == "A") {
+                    root.speed-key = "a"; root.speed-label = "Temperature";
+                    root.speed-value = Math.round(root.temperature) + " K";
+                    root.speed-has-x = false; return accept;
+                }
+                if (e.text == "d" || e.text == "D") {
+                    root.speed-key = "d"; root.speed-label = "Highlights";
+                    root.speed-value = Math.round(root.highlights * 100) + "";
+                    root.speed-has-x = false; return accept;
+                }
+                if (e.text == "f" || e.text == "F") {
+                    root.speed-key = "f"; root.speed-label = "Shadows";
+                    root.speed-value = Math.round(root.shadows * 100) + "";
+                    root.speed-has-x = false; return accept;
+                }
+                if (e.text == "j" || e.text == "J") {
+                    root.speed-key = "j"; root.speed-label = "Clarity";
+                    root.speed-value = Math.round(root.detail-clarity * 100) + "";
+                    root.speed-has-x = false; return accept;
+                }
+            }
             if (root.sheet-tab(e)) { return reject; }
             let chord = root.key-chord(e.text, e.modifiers.control, e.modifiers.shift,
                 e.modifiers.alt, e.modifiers.meta);
@@ -7209,6 +7266,8 @@ export component App inherits Window {
                                     look-warning: root.look-warning;
                                     look-fitted: root.look-fitted;
                                     look-picked => { root.look-picked(); }
+                                    look-step-asked(d) => { root.look-step-asked(d); }
+                                    look-import-asked => { root.look-import-asked(); }
                                     look-hovered(name, on) => { root.look-hovered(name, on); }
                                     look-removable: root.look-removable;
                                     look-remove-asked => { root.look-remove-asked(); }
@@ -9384,6 +9443,122 @@ export component App inherits Window {
     property <string> gpu-failed: @tr("Error encountered on the GPU: Disabling GPU acceleration");
     // Notification banner: the GPU failed again after a retry
     property <string> gpu-failed-again: @tr("Error encountered on the GPU again: GPU acceleration stays off");
+    // Speed Edit HUD (Nikon Z style) + mouse/trackpad drag capture
+    if root.speed-key != "": TouchArea {
+        x: 0px;
+        y: root.top-h;
+        width: root.width;
+        height: root.height - root.top-h;
+        mouse-cursor: ew-resize;
+        scroll-event(ev) => {
+            let delta = (ev.delta-y != 0px ? ev.delta-y : -ev.delta-x) / 1px;
+            if (root.speed-key == "q") {
+                root.exposure = clamp(root.exposure + delta * 0.005, -5.0, 5.0);
+                root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
+            } else if (root.speed-key == "e") {
+                root.exposure = clamp(root.exposure + delta * 0.0015, -5.0, 5.0);
+                root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
+            } else if (root.speed-key == "w") {
+                root.contrast = clamp(root.contrast + delta * 0.002, 0.2, 2.0);
+                root.speed-value = Math.round((root.contrast - 1.0) * 100) + "";
+            } else if (root.speed-key == "r") {
+                root.saturation = clamp(root.saturation + delta * 0.002, -1.0, 1.0);
+                root.speed-value = Math.round(root.saturation * 100) + "";
+            } else if (root.speed-key == "a") {
+                root.temperature = clamp(root.temperature + delta * 5.0, 2000.0, 15000.0);
+                root.speed-value = Math.round(root.temperature) + " K";
+            } else if (root.speed-key == "d") {
+                root.highlights = clamp(root.highlights + delta * 0.002, -1.0, 1.0);
+                root.speed-value = Math.round(root.highlights * 100) + "";
+            } else if (root.speed-key == "f") {
+                root.shadows = clamp(root.shadows + delta * 0.002, -1.0, 1.0);
+                root.speed-value = Math.round(root.shadows * 100) + "";
+            } else if (root.speed-key == "j") {
+                root.detail-clarity = clamp(root.detail-clarity + delta * 0.002, -1.0, 1.0);
+                root.speed-value = Math.round(root.detail-clarity * 100) + "";
+            }
+            return accept;
+        }
+        moved => {
+            if (!root.speed-has-x) {
+                root.speed-last-x = self.mouse-x;
+                root.speed-has-x = true;
+            } else {
+                let dx = (self.mouse-x - root.speed-last-x) / 1px;
+                root.speed-last-x = self.mouse-x;
+                if (root.speed-key == "q") {
+                    root.exposure = clamp(root.exposure + dx * 0.002, -5.0, 5.0);
+                    root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
+                } else if (root.speed-key == "e") {
+                    root.exposure = clamp(root.exposure + dx * 0.0015, -5.0, 5.0);
+                    root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
+                } else if (root.speed-key == "w") {
+                    root.contrast = clamp(root.contrast + dx * 0.0015, 0.2, 2.0);
+                    root.speed-value = Math.round((root.contrast - 1.0) * 100) + "";
+                } else if (root.speed-key == "r") {
+                    root.saturation = clamp(root.saturation + dx * 0.002, -1.0, 1.0);
+                    root.speed-value = Math.round(root.saturation * 100) + "";
+                } else if (root.speed-key == "a") {
+                    root.temperature = clamp(root.temperature + dx * 5.0, 2000.0, 15000.0);
+                    root.speed-value = Math.round(root.temperature) + " K";
+                } else if (root.speed-key == "d") {
+                    root.highlights = clamp(root.highlights + dx * 0.002, -1.0, 1.0);
+                    root.speed-value = Math.round(root.highlights * 100) + "";
+                } else if (root.speed-key == "f") {
+                    root.shadows = clamp(root.shadows + dx * 0.002, -1.0, 1.0);
+                    root.speed-value = Math.round(root.shadows * 100) + "";
+                } else if (root.speed-key == "j") {
+                    root.detail-clarity = clamp(root.detail-clarity + dx * 0.002, -1.0, 1.0);
+                    root.speed-value = Math.round(root.detail-clarity * 100) + "";
+                }
+            }
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 28px;
+            width: hud-row.preferred-width + 28px;
+            height: 40px;
+            border-radius: 8px;
+            background: #141414e6;
+            border-width: 1px;
+            border-color: Theme.accent;
+            hud-row := HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                alignment: center;
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: Theme.accent;
+                    Text {
+                        text: root.speed-key.to-uppercase();
+                        color: #101010;
+                        font-size: 13px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: root.speed-label;
+                    color: #f2f2f2;
+                    font-size: 14px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.speed-value;
+                    color: Theme.accent;
+                    font-size: 14px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
     if root.banner-h > 0: banner-row := VerticalLayout {
         x: root.edge-l + root.left-w;
         y: root.top-h;
@@ -9397,7 +9572,7 @@ export component App inherits Window {
                 // Notification banner: turns GPU acceleration back on
                 text: @tr("Attempt to re-enable GPU");
                 // Notification banner: what Attempt to re-enable GPU does
-                words: @tr("Saves and restarts greycard on the GPU");
+                words: @tr("Saves and restarts TRUENIKON on the GPU");
                 outlined: true;
                 height: Theme.control-height;
                 horizontal-stretch: 0;

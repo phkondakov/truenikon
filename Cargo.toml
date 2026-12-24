@@ -30,8 +30,8 @@ exclude = ["vendor/i-slint-renderer-femtovg"]
 version = "0.15.0"
 edition = "2024"
 rust-version = "1.98"
-authors = ["Jess Olmstead"]
-repository = "https://github.com/jessolmstead/greycard"
+authors = ["Alexander Kondakov"]
+repository = "https://kondakov.net"
 
 # The lint levels that differ from the defaults, so the editor and CI
 # agree: any lint we allow or raise workspace wide goes here, and every

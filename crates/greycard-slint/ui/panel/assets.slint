@@ -214,6 +214,8 @@ export component LookSection inherits Section {
     /// has none.
     in property <bool> look-removable;
     callback look-remove-asked();
+    callback look-step-asked(int);
+    callback look-import-asked();
     /// The chosen look has files in the look folder and none is a
     /// link, so it can be renamed.
     in property <bool> look-renamable;
@@ -233,12 +235,29 @@ export component LookSection inherits Section {
     // The list: no look first, then the tables
     // the look directory holds, grouped by the
     // body they were fitted for when any was.
-    Rectangle {
-        border-radius: Theme.radius-md;
-        background: Theme.base;
-        border-width: 1px;
-        border-color: Theme.border;
-        VerticalLayout {
+    look-section-body := VerticalLayout {
+        spacing: Theme.space-2;
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            PanelButton {
+                text: @tr("Import .NP3…");
+                icon-color: Theme.accent;
+                clicked => { root.look-import-asked(); }
+            }
+        }
+        look-keys := FocusScope {
+        key-pressed(e) => {
+            if (!root.look-enabled) { return reject; }
+            if (e.text == Key.UpArrow) { root.look-step-asked(-1); return accept; }
+            if (e.text == Key.DownArrow) { root.look-step-asked(1); return accept; }
+            reject
+        }
+        Rectangle {
+            border-radius: Theme.radius-md;
+            background: Theme.base;
+            border-width: 1px;
+            border-color: look-keys.has-focus ? Theme.accent : Theme.border;
+            VerticalLayout {
             padding: 2px;
             spacing: 2px;
             for row in root.look-rows: Rectangle {
@@ -273,6 +292,7 @@ export component LookSection inherits Section {
                         } else {
                             root.look-name = row.name;
                             root.look-picked();
+                            look-keys.focus();
                         }
                     }
                     clicked => { self.choose(); }
@@ -356,6 +376,8 @@ export component LookSection inherits Section {
                 }
             }
         }
+    }
+    }
     }
     strength-slider := EditSlider {
         // Look section: the slider

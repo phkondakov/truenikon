@@ -232,7 +232,7 @@ impl Kind {
 }
 
 /// The extensions a look file may have.
-pub const EXTENSIONS: [&str; 2] = ["cube", "png"];
+pub const EXTENSIONS: [&str; 4] = ["cube", "png", "np3", "ncp"];
 
 /// How many nodes a 1D table is spread over when it is turned into a
 /// cube. A 1D table is a per-channel curve, and tetrahedral
@@ -436,6 +436,25 @@ impl Lut3d {
         match extension(path).as_deref() {
             Some("cube") => Self::from_cube(&read_whole(path)?),
             Some("png") => Self::from_hald(&std::fs::read(path)?),
+            Some("np3") | Some("ncp") => {
+                let (name, data) = crate::np3::load_np3_as_lut3d(path).map_err(lut_err)?;
+                let title = if name.is_empty() {
+                    path.file_stem().and_then(|s| s.to_str()).map(|s| s.to_string())
+                } else {
+                    Some(name)
+                };
+                Ok(Self {
+                    title,
+                    size: crate::np3::LUT3D_SIZE,
+                    data,
+                    domain_min: [0.0, 0.0, 0.0],
+                    domain_max: [1.0, 1.0, 1.0],
+                    encoding: Encoding::default(),
+                    primaries: Primaries::default(),
+                    from_1d: false,
+                    comments: Vec::new(),
+                })
+            }
             Some(other) => Err(lut_err(format!(
                 "{other:?} is not a LUT this build reads; it reads .cube and HaldCLUT .png"
             ))),
@@ -462,6 +481,17 @@ impl Lut3d {
                     }
                     other => other,
                 }
+            }
+            Some("np3") | Some("ncp") => {
+                let title = path.file_stem().and_then(|s| s.to_str()).map(|s| s.to_string());
+                Ok(Info {
+                    title,
+                    size: crate::np3::LUT3D_SIZE,
+                    encoding: Encoding::default(),
+                    primaries: Primaries::default(),
+                    kind: Kind::Cube3d,
+                    comments: Vec::new(),
+                })
             }
             Some("png") => {
                 let (w, h) = image::ImageReader::open(path)?

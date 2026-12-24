@@ -595,7 +595,64 @@ pub(crate) fn list_in(dir: Option<PathBuf>) -> Vec<Entry> {
 pub(crate) fn install(app: &App, state: &Rc<Shared>) {
     {
         let (state, app_weak) = (state.clone(), app.as_weak());
-        app.on_look_remove_asked(move || {
+        {
+        use slint::Model;
+        let weak_step = app.as_weak();
+        app.on_look_step_asked(move |dir| {
+            let Some(app) = weak_step.upgrade() else { return; };
+            let names: Vec<_> = app.get_look_rows().iter()
+                .filter(|r| !r.heading)
+                .map(|r| r.name)
+                .collect();
+            if names.is_empty() { return; }
+            let current = app.get_look_name();
+            let next = match names.iter().position(|n| *n == current) {
+                Some(i) => (i as i32 + dir).clamp(0, names.len() as i32 - 1) as usize,
+                None if dir > 0 => 0,
+                None => return,
+            };
+            if names[next] == current { return; }
+            app.set_look_name(names[next].clone());
+            app.invoke_look_picked();
+        });
+    }
+    {
+        let (state_imp, weak_imp) = (state.clone(), app.as_weak());
+        app.on_look_import_asked(move || {
+            let files = rfd::FileDialog::new()
+                .set_title("Import Looks (.NP3 / .cube)")
+                .add_filter("Looks", &["np3", "NP3", "cube", "CUBE", "3dl"])
+                .pick_files();
+            let Some(files) = files else { return; };
+            let Some(home) = std::env::var_os("HOME") else { return; };
+            let looks_dir = std::path::PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("greycard")
+                .join("looks");
+            if let Err(err) = std::fs::create_dir_all(&looks_dir) {
+                eprintln!("Не удалось создать папку looks: {err}");
+                return;
+            }
+            for src_path in files {
+                if let Some(name) = src_path.file_name() {
+                    let dst = looks_dir.join(name);
+                    if let Err(err) = std::fs::copy(&src_path, &dst) {
+                        eprintln!("Ошибка копирования {}: {err}", src_path.display());
+                    }
+                }
+            }
+            // Пересканируем папку looks и сразу обновляем список в UI
+            let mut st = state_imp.borrow_mut();
+            st.develop.looks = greycard_edit_io::looks::list();
+            if let Some(app) = weak_imp.upgrade() {
+                st.develop.look_for = None;
+                crate::edited::looks_moved(&mut st);
+                app.window().request_redraw();
+            }
+        });
+    }
+    app.on_look_remove_asked(move || {
             let Some(app) = app_weak.upgrade() else {
                 return;
             };

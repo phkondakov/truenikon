@@ -459,12 +459,12 @@ pub(crate) const TABLE: &[Group] = &[
             ),
             act(
                 "copy",
-                &["Ctrl+C"],
+                &["Ctrl+Shift+C"],
                 marked::tr!("Copy the open frame's settings"),
             ),
             act(
                 "paste",
-                &["Ctrl+V"],
+                &["Ctrl+Shift+V"],
                 marked::tr!("Paste them onto the selected frames"),
             ),
             act(
@@ -472,7 +472,7 @@ pub(crate) const TABLE: &[Group] = &[
                 &["Ctrl+Shift+S"],
                 marked::tr!("Sync the selected frames to the open one"),
             ),
-            acts("crop", &["C", "R"], "C or R", marked::tr!("Crop, and Done")),
+            acts("crop", &["C"], "C", marked::tr!("Crop, and Done")),
             // Crop's other line, as J has two: Library has no crop, and
             // C is Lightroom's Compare key there.
             acts(

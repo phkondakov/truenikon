@@ -2711,18 +2711,17 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             app.set_preset_open(false);
             match st.develop.preset_store.as_ref().map(|s| s.save(&preset)) {
                 Some(Ok(path)) => {
-                    app.set_status(
-                        tr!(
-                            "saved {name} ({carried}) to {path}",
-                            name = preset.name,
-                            carried = crate::panel::sync::carried_words(
-                                preset.sections.len(),
-                                preset.parts.len()
-                            ),
-                            path = path.display()
-                        )
-                        .into(),
-                    );
+                    let mut status_msg = tr!(
+                        "saved {name} ({carried}) to {path}",
+                        name = preset.name,
+                        carried = crate::panel::sync::carried_words(
+                            preset.sections.len(),
+                            preset.parts.len()
+                        ),
+                        path = path.display()
+                    )
+                    .to_string();
+                    app.set_status(status_msg.into());
                 }
                 Some(Err(e)) => {
                     tracing::warn!("preset {}: not saved: {e}", preset.name);

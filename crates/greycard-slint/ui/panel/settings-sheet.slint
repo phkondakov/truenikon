@@ -1769,6 +1769,38 @@ export component SettingsSheet inherits Rectangle {
                             padding-right: Theme.space-5 + Theme.scrollbar-band;
                             padding-bottom: Theme.space-2;
                             spacing: root.section-gap;
+                            Heading { text: @tr("MOD"); }
+                            VerticalLayout {
+                                padding-left: root.indent;
+                                spacing: root.row-gap;
+                                HorizontalLayout {
+                                    spacing: Theme.space-2;
+                                    Text { text: @tr("Author"); width: root.label-w; color: Theme.text; font-size: Theme.font-sm; vertical-alignment: center; }
+                                    Text { text: "Alexander Kondakov"; font-size: Theme.font-sm; color: Theme.text-secondary; vertical-alignment: center; horizontal-stretch: 1; }
+                                    PanelButton {
+                                        text: @tr("Support mod");
+                                        icon: @image-url("../icons/heart.svg");
+                                        icon-color: Theme.accent;
+                                        clicked => { root.link-clicked("https://kondakov.net"); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: Theme.space-2;
+                                    Text { text: @tr("Website"); width: root.label-w; color: Theme.text; font-size: Theme.font-sm; vertical-alignment: center; }
+                                    Text {
+                                        text: "kondakov.net";
+                                        font-size: Theme.font-sm;
+                                        color: mod-site-area.has-hover ? Theme.accent-text : Theme.text-secondary;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        mod-site-area := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.link-clicked("https://kondakov.net"); }
+                                        }
+                                    }
+                                }
+                            }
+                            Rule { }
                             Heading { text: @tr("UPDATES"); }
                             VerticalLayout {
                                 padding-left: root.indent;
@@ -1781,7 +1813,7 @@ export component SettingsSheet inherits Rectangle {
                                     // The tip jar: Lucide's heart, filled, in the
                                     // muted grey.
                                     support-button := PanelButton {
-                                        text: @tr("Support greycard");
+                                        text: @tr("Support TRUENIKON");
                                         icon: @image-url("../icons/heart.svg");
                                         icon-color: Theme.text-muted;
                                         clicked => { root.link-clicked("https://ko-fi.com/jessolmstead"); }
