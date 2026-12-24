@@ -5702,8 +5702,8 @@ export component App inherits Window {
                     root.speed-has-x = false; return accept;
                 }
                 if (e.text == "e" || e.text == "E") {
-                    root.speed-key = "e"; root.speed-label = "Exposure (Fine)";
-                    root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
+                    root.speed-key = "e"; root.speed-label = "Midtones";
+                    root.speed-value = Math.round(root.midtones * 100) + "";
                     root.speed-has-x = false; return accept;
                 }
                 if (e.text == "r" || e.text == "R") {
@@ -5712,23 +5712,23 @@ export component App inherits Window {
                     root.speed-has-x = false; return accept;
                 }
                 if (e.text == "a" || e.text == "A") {
-                    root.speed-key = "a"; root.speed-label = "Temperature";
-                    root.speed-value = Math.round(root.temperature) + " K";
-                    root.speed-has-x = false; return accept;
-                }
-                if (e.text == "d" || e.text == "D") {
-                    root.speed-key = "d"; root.speed-label = "Highlights";
+                    root.speed-key = "a"; root.speed-label = "Highlights";
                     root.speed-value = Math.round(root.highlights * 100) + "";
                     root.speed-has-x = false; return accept;
                 }
-                if (e.text == "f" || e.text == "F") {
-                    root.speed-key = "f"; root.speed-label = "Shadows";
+                if (e.text == "s" || e.text == "S") {
+                    root.speed-key = "s"; root.speed-label = "Shadows";
                     root.speed-value = Math.round(root.shadows * 100) + "";
                     root.speed-has-x = false; return accept;
                 }
-                if (e.text == "j" || e.text == "J") {
-                    root.speed-key = "j"; root.speed-label = "Clarity";
-                    root.speed-value = Math.round(root.detail-clarity * 100) + "";
+                if (e.text == "d" || e.text == "D") {
+                    root.speed-key = "d"; root.speed-label = "Kelvin";
+                    root.speed-value = Math.round(root.temperature) + " K";
+                    root.speed-has-x = false; return accept;
+                }
+                if (e.text == "f" || e.text == "F") {
+                    root.speed-key = "f"; root.speed-label = "Tint";
+                    root.speed-value = Math.round(root.tint * 1000) / 1000 + "";
                     root.speed-has-x = false; return accept;
                 }
             }
@@ -9451,31 +9451,33 @@ export component App inherits Window {
         height: root.height - root.top-h;
         mouse-cursor: ew-resize;
         scroll-event(ev) => {
-            let delta = (ev.delta-y != 0px ? ev.delta-y : -ev.delta-x) / 1px;
+            let dy = ev.delta-y / 1px;
+            let dx = -ev.delta-x / 1px;
+            let delta = (Math.abs(dy) >= Math.abs(dx) ? dy : dx);
             if (root.speed-key == "q") {
-                root.exposure = clamp(root.exposure + delta * 0.005, -5.0, 5.0);
-                root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
-            } else if (root.speed-key == "e") {
-                root.exposure = clamp(root.exposure + delta * 0.0015, -5.0, 5.0);
+                root.exposure = clamp(root.exposure + delta * 0.0025, -5.0, 5.0);
                 root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
             } else if (root.speed-key == "w") {
-                root.contrast = clamp(root.contrast + delta * 0.002, 0.2, 2.0);
+                root.contrast = clamp(root.contrast + delta * 0.0012, 0.2, 2.0);
                 root.speed-value = Math.round((root.contrast - 1.0) * 100) + "";
+            } else if (root.speed-key == "e") {
+                root.midtones = clamp(root.midtones + delta * 0.0015, -1.0, 1.0);
+                root.speed-value = Math.round(root.midtones * 100) + "";
             } else if (root.speed-key == "r") {
-                root.saturation = clamp(root.saturation + delta * 0.002, -1.0, 1.0);
+                root.saturation = clamp(root.saturation + delta * 0.0015, -1.0, 1.0);
                 root.speed-value = Math.round(root.saturation * 100) + "";
             } else if (root.speed-key == "a") {
-                root.temperature = clamp(root.temperature + delta * 5.0, 2000.0, 15000.0);
-                root.speed-value = Math.round(root.temperature) + " K";
-            } else if (root.speed-key == "d") {
-                root.highlights = clamp(root.highlights + delta * 0.002, -1.0, 1.0);
+                root.highlights = clamp(root.highlights + delta * 0.0015, -1.0, 1.0);
                 root.speed-value = Math.round(root.highlights * 100) + "";
-            } else if (root.speed-key == "f") {
-                root.shadows = clamp(root.shadows + delta * 0.002, -1.0, 1.0);
+            } else if (root.speed-key == "s") {
+                root.shadows = clamp(root.shadows + delta * 0.0015, -1.0, 1.0);
                 root.speed-value = Math.round(root.shadows * 100) + "";
-            } else if (root.speed-key == "j") {
-                root.detail-clarity = clamp(root.detail-clarity + delta * 0.002, -1.0, 1.0);
-                root.speed-value = Math.round(root.detail-clarity * 100) + "";
+            } else if (root.speed-key == "d") {
+                root.temperature = clamp(root.temperature + delta * 3.0, 2000.0, 15000.0);
+                root.speed-value = Math.round(root.temperature) + " K";
+            } else if (root.speed-key == "f") {
+                root.tint = clamp(root.tint + delta * 0.000075, -0.05, 0.05);
+                root.speed-value = Math.round(root.tint * 1000) / 1000 + "";
             }
             return accept;
         }
@@ -9487,29 +9489,29 @@ export component App inherits Window {
                 let dx = (self.mouse-x - root.speed-last-x) / 1px;
                 root.speed-last-x = self.mouse-x;
                 if (root.speed-key == "q") {
-                    root.exposure = clamp(root.exposure + dx * 0.002, -5.0, 5.0);
-                    root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
-                } else if (root.speed-key == "e") {
-                    root.exposure = clamp(root.exposure + dx * 0.0015, -5.0, 5.0);
+                    root.exposure = clamp(root.exposure + dx * 0.0018, -5.0, 5.0);
                     root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
                 } else if (root.speed-key == "w") {
-                    root.contrast = clamp(root.contrast + dx * 0.0015, 0.2, 2.0);
+                    root.contrast = clamp(root.contrast + dx * 0.0012, 0.2, 2.0);
                     root.speed-value = Math.round((root.contrast - 1.0) * 100) + "";
+                } else if (root.speed-key == "e") {
+                    root.midtones = clamp(root.midtones + dx * 0.0015, -1.0, 1.0);
+                    root.speed-value = Math.round(root.midtones * 100) + "";
                 } else if (root.speed-key == "r") {
-                    root.saturation = clamp(root.saturation + dx * 0.002, -1.0, 1.0);
+                    root.saturation = clamp(root.saturation + dx * 0.0015, -1.0, 1.0);
                     root.speed-value = Math.round(root.saturation * 100) + "";
                 } else if (root.speed-key == "a") {
-                    root.temperature = clamp(root.temperature + dx * 5.0, 2000.0, 15000.0);
-                    root.speed-value = Math.round(root.temperature) + " K";
-                } else if (root.speed-key == "d") {
-                    root.highlights = clamp(root.highlights + dx * 0.002, -1.0, 1.0);
+                    root.highlights = clamp(root.highlights + dx * 0.0015, -1.0, 1.0);
                     root.speed-value = Math.round(root.highlights * 100) + "";
-                } else if (root.speed-key == "f") {
-                    root.shadows = clamp(root.shadows + dx * 0.002, -1.0, 1.0);
+                } else if (root.speed-key == "s") {
+                    root.shadows = clamp(root.shadows + dx * 0.0015, -1.0, 1.0);
                     root.speed-value = Math.round(root.shadows * 100) + "";
-                } else if (root.speed-key == "j") {
-                    root.detail-clarity = clamp(root.detail-clarity + dx * 0.002, -1.0, 1.0);
-                    root.speed-value = Math.round(root.detail-clarity * 100) + "";
+                } else if (root.speed-key == "d") {
+                    root.temperature = clamp(root.temperature + dx * 3.0, 2000.0, 15000.0);
+                    root.speed-value = Math.round(root.temperature) + " K";
+                } else if (root.speed-key == "f") {
+                    root.tint = clamp(root.tint + dx * 0.000075, -0.05, 0.05);
+                    root.speed-value = Math.round(root.tint * 1000) / 1000 + "";
                 }
             }
         }
