@@ -1,38 +1,32 @@
-# TRUENIKON
+# **TRUENIKON 1.0.0**
+<img width="160" height="160" alt="truenikon_icon" src="https://github.com/user-attachments/assets/62051595-02ce-4abd-88f0-44b91c0519eb" />
 
-An open-source macOS RAW photo editor (**Apple Silicon**, Nikon-focused workflow), forked from [greycard](https://github.com/jessolmstead/greycard) by [Jess Olmstead](https://github.com/jessolmstead). Free software under **GNU GPL v3**.
+Open-source RAW photo editor for macOS (**Apple Silicon**, Nikon-focused workflow), built on [greycard](https://github.com/jessolmstead/greycard) by `jessolmstead`.
+Released under **GNU GPL v3**. Source code is in this repository; original licenses and notices remain in `LICENSE` and `packaging/notices/`.
 
-Original licenses and third-party notices are kept in `LICENSE` and `packaging/notices/`.
+### Key features & changes on top of greycard
+- **Nikon & Apple Silicon focus:** tuned for Apple Silicon (M4) with bundled ONNX/WebGPU runtime (`libonnxruntime.dylib`, `libwebgpu_dawn.dylib` via `@loader_path`) and CoreML (fp16) denoise (`denoise-v19.onnx` cached on first use)
+- **No NX Studio required for editing:** `.NP3` profiles are auto-converted on import inside the app, so you no longer need to round-trip through Nikon NX Studio just to edit
+- **Unified RAW & JPEG profiles:** use the same profile across RAW and JPEG workflows in one place
+- **Packaging:** rebranded bundle (`net.kondakov.truenikon`), ad-hoc signing, and UDZO `.dmg` (`TRUENIKON-1.0.0.dmg`)
 
-## Why TRUENIKON
+### Platform support & building from source
+- **macOS (Apple Silicon):** primary target and ready-to-use `TRUENIKON-1.0.0.dmg`. On first launch, you may need to allow the ad-hoc signed app in *System Settings → Privacy & Security* or remove the quarantine attribute.
+- **Linux:** building from source via `cargo` is possible in principle (Rust core + Slint UI), but without CoreML, without the macOS `.dylib`/`.dmg` packaging script, and without CI workflows in this snapshot (check `Cargo.toml` and `docs/` for dependencies).
 
-**TRUENIKON** (`net.kondakov.truenikon`) is a personal fork and packaging track built on top of `greycard` for fast Nikon RAW editing on Apple Silicon (tested on M4):
+### How to contribute
+Test `.NP3` profiles and Nikon RAW/JPEG files, report issues with logs/repro steps, or send PRs for macOS builds, Linux packaging, Slint UI, and docs.
 
-- **No NX Studio round-trips for editing:** `.NP3` profiles are auto-converted on import inside the app, so you do not need to open them in Nikon NX Studio just to edit.
-- **Unified RAW & JPEG profiles:** use the same profile across RAW and JPEG workflows in one place.
-- **Apple Silicon runtime & packaging:** bundled `libonnxruntime.dylib` and `libwebgpu_dawn.dylib` (`@loader_path`), CoreML (fp16) learned denoise (`denoise-v19.onnx` cached on first use), ad-hoc signed `TRUENIKON.app`, and UDZO `.dmg` (`TRUENIKON-1.0.0.dmg`).
+---
 
-## Download & Install
+### Описание на русском
+Открытый RAW-фоторедактор для macOS (**Apple Silicon**, фокус на Nikon) на базе [greycard](https://github.com/jessolmstead/greycard) от `jessolmstead`. Распространяется бесплатно под **GNU GPL v3**.
 
-- **macOS (Apple Silicon):** Download `TRUENIKON-1.0.0.dmg` from the [releases page](https://github.com/phkondakov/truenikon/releases/latest), open it, and drag **TRUENIKON** to `Applications`. Because the DMG is ad-hoc signed, on first launch you may need to allow it in *System Settings → Privacy & Security* or remove the quarantine attribute.
-- **Linux (experimental / contributors):** Building from source via Cargo works (Rust core + Slint UI), without CoreML:
-  - System dependencies (see `docs/building.md` for distro packages): `lcms2`, `fontconfig`, `wayland`, `xkbcommon`.
-  - Build: `cargo build --release -p greycard-ui -p greycard-cli`.
-  - Packaging scripts (`scripts/package.sh`, `scripts/appimage.sh`, `packaging/linux/AppRun`, `packaging/linux/greycard.xml`) still expect upstream `greycard` binary/asset names and need Linux host testing and PRs.
+- **Фокус на Nikon и Apple Silicon:** сборка под M4 с упакованным рантаймом ONNX/WebGPU (`libonnxruntime.dylib`, `libwebgpu_dawn.dylib` с `@loader_path`) и CoreML (fp16) шумодавом (`denoise-v19.onnx` кэшируется при первом запуске)
+- **Без NX Studio для редактирования:** профили `.NP3` автоматически конвертируются при добавлении в приложение — не нужно открывать их в NX Studio ради правок
+- **Единый профиль для RAW и JPEG:** один и тот же профиль можно применять и в RAW-, и в JPEG-сценарии
+- **Упаковка:** ребрендинг бандла (`net.kondakov.truenikon`), ad-hoc подпись и образ `TRUENIKON-1.0.0.dmg` (при первом запуске на macOS может потребоваться разрешить открытие в настройках безопасности)
 
-## Upstream Features & Cameras
-
-Core RAW processing, masks, scopes, AI denoising, library indexing, and camera support come from [greycard](https://github.com/jessolmstead/greycard):
-
-- **Cameras:** Opens what `rawler` decodes; tested on Canon, Fujifilm GFX and X-Trans, Nikon, Sony, Panasonic, Olympus/OM System, Pentax, Leica, Ricoh, Samsung, Hasselblad, and GoPro RAWs.
-- **Nikon High Efficiency (HE):** Only available in a source build with the `nikon-he` feature enabled.
-- **Docs & notes:** [User guide](docs/user-guide.md) · [Building from source](docs/building.md) · [Contributing](CONTRIBUTING.md) · [Changelog](docs/changelog.md).
-
-## Contributing & Feedback
-
-- Test `.NP3` conversions and Nikon RAW/JPEG files, and open an issue with camera model, logs, and repro steps.
-- Pull requests are welcome for Apple Silicon/macOS polish, Linux packaging/AppImage support, Slint UI, and docs.
-
-## License
-
-GNU GPL v3 (`GPL-3.0-or-later`). This repository includes components derived from `greycard` and third-party open-source projects; see `LICENSE` and `packaging/notices/`.
+### Платформы и сборка из исходников
+- **macOS (Apple Silicon):** основной поддерживаемый вариант и готовый `.dmg`.
+- **Linux:** собрать из исходников через `cargo` можно (ядро на Rust и UI на Slint), но без CoreML, без macOS-скрипта упаковки и без готовых CI-воркфлоу в этом слепке — детали зависимостей и бэкендов нужно смотреть в `Cargo.toml` и `docs/`.
