@@ -27,11 +27,11 @@ members = [
 exclude = ["vendor/i-slint-renderer-femtovg"]
 
 [workspace.package]
-version = "0.15.0"
+version = "1.0.3"
 edition = "2024"
 rust-version = "1.98"
 authors = ["Alexander Kondakov"]
-repository = "https://kondakov.net"
+repository = "https://github.com/phkondakov/truenikon"
 
 # The lint levels that differ from the defaults, so the editor and CI
 # agree: any lint we allow or raise workspace wide goes here, and every

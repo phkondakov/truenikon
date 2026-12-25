@@ -24,7 +24,7 @@ use slint::ComponentHandle;
 use crate::{App, Shared, settings, tr};
 
 /// The one address asked.
-pub const LATEST: &str = "https://api.github.com/repos/jessolmstead/greycard/releases/latest";
+pub const LATEST: &str = "https://api.github.com/repos/phkondakov/truenikon/releases/latest";
 
 /// How long a check's answer stands before the launch asks again.
 pub const DAY: u64 = 24 * 60 * 60;
