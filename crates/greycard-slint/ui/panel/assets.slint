@@ -246,22 +246,37 @@ export component LookSection inherits Section {
             }
         }
         look-keys := FocusScope {
+        height: look-box.height;
         key-pressed(e) => {
             if (!root.look-enabled) { return reject; }
             if (e.text == Key.UpArrow) { root.look-step-asked(-1); return accept; }
             if (e.text == Key.DownArrow) { root.look-step-asked(1); return accept; }
             reject
         }
-        Rectangle {
+        look-box := Rectangle {
             border-radius: Theme.radius-md;
             background: Theme.base;
             border-width: 1px;
             border-color: look-keys.has-focus ? Theme.accent : Theme.border;
-            VerticalLayout {
+            clip: true;
+            property <length> cap: 10 * (Theme.control-height + 2px) + 2px;
+            property <bool> long: look-list.preferred-height > self.cap;
+            height: min(look-list.preferred-height, self.cap);
+            look-scroll := ScrollPane {
+            look-list := VerticalLayout {
             padding: 2px;
             spacing: 2px;
             for row in root.look-rows: Rectangle {
                 property <bool> on: !row.heading && row.name == root.look-name;
+                changed on => {
+                    if (self.on) {
+                        if (self.y < -look-scroll.content-y) {
+                            look-scroll.content-y = -self.y;
+                        } else if (self.y + self.height > look-scroll.visible-height - look-scroll.content-y) {
+                            look-scroll.content-y = look-scroll.visible-height - self.y - self.height;
+                        }
+                    }
+                }
                 height: Theme.control-height;
                 border-radius: Theme.radius-sm;
                 background: on ? Theme.raised : (look-row.has-hover ? Theme.hover : transparent);
@@ -376,6 +391,7 @@ export component LookSection inherits Section {
                 }
             }
         }
+            }
     }
     }
     }

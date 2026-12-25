@@ -288,13 +288,13 @@ pub fn parse_np3(bytes: &[u8]) -> Result<PictureControlParams> {
                     let hue = ((raw_hue % 360) as f32) / 360.0;
                     let b_sat = payload[w * 4 + 2];
                     let b_lum = payload[w * 4 + 3];
-                    let sat = if b_sat <= 1 { 0.0 } else { ((b_sat as f32 - 128.0).abs() / 127.0).clamp(0.0, 1.0) * 0.35 };
-                    let luma = if b_lum == 0 { 0.0 } else { ((b_lum as f32 - 128.0) / 127.0).clamp(-1.0, 1.0) * 0.12 };
-                    let dst_idx = 2 - w;
+                    let sat = if b_sat <= 1 { 0.0 } else { ((b_sat as f32 - 128.0).abs() / 100.0).clamp(0.0, 1.0) * 0.35 };
+                    let luma = if b_lum == 0 { 0.0 } else { ((b_lum as f32 - 128.0) / 100.0).clamp(-1.0, 1.0) * 0.12 };
+                    let dst_idx = w;
                     params.color_grading[dst_idx] = ColorGradeWheel { hue, sat, luma };
                 }
                 if payload.len() >= 20 {
-                    params.cg_blending = ((payload[16] as f32 - 128.0) / 100.0).clamp(0.1, 1.0);
+                    params.cg_blending = ((payload[16] as f32 - 128.0) / 100.0).clamp(0.0, 1.0);
                     params.cg_balance = ((payload[18] as f32 - 128.0) / 100.0).clamp(-1.0, 1.0);
                 }
             }
@@ -523,11 +523,39 @@ fn apply_bradford_wb(r: f32, g: f32, b: f32, r_mul: f32, g_mul: f32, b_mul: f32)
 /// Базовая матрица коррекции камеры (Camera Color Match под Nikon Z f / ZR).
 /// По умолчанию — единичная. Заполняется коэффициентами по парам NEF + родной JPEG.
 const CAMERA_MATCH_MATRIX: [[f32; 3]; 3] = [
-    [1.0, 0.0, 0.0],
-    [0.0, 1.0, 0.0],
-    [0.0, 0.0, 1.0],
+    [0.93138, 0.05970, 0.03379],
+    [0.02716, 0.83684, 0.11443],
+    [-0.00402, 0.09418, 0.81916],
 ];
 const BASELINE_EV: f32 = 0.75;
+
+const BASE_MATCH_CURVE: [(f32, f32); 11] = [
+    (0.000, 0.000),
+    (0.050, 0.098),
+    (0.120, 0.171),
+    (0.220, 0.262),
+    (0.350, 0.355),
+    (0.480, 0.446),
+    (0.600, 0.544),
+    (0.720, 0.655),
+    (0.840, 0.777),
+    (0.930, 0.901),
+    (1.000, 1.000),
+];
+
+#[inline]
+fn eval_base_match_curve(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    for w in BASE_MATCH_CURVE.windows(2) {
+        let (x0, y0) = w[0];
+        let (x1, y1) = w[1];
+        if x <= x1 {
+            let t = if x1 > x0 { (x - x0) / (x1 - x0) } else { 0.0 };
+            return y0 + (y1 - y0) * t;
+        }
+    }
+    x
+}
 
 #[inline]
 fn apply_camera_match(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
@@ -558,6 +586,13 @@ impl ColorLut3D {
             .iter()
             .any(|c| c.hue.abs() > 0.001 || c.chroma.abs() > 0.001 || c.luma.abs() > 0.001);
 
+        let bright_mul = 2.0f32.powf(params.brightness * 2.0);
+        let black_pt = params.blacks * 0.08;
+        let white_pt = (1.0 - params.whites * 0.35).max(black_pt + 0.05);
+        let wb_range = white_pt - black_pt;
+        let contrast_factor = 1.0 + params.contrast;
+        let sat_factor = 1.0 + params.saturation;
+
         let n = LUT3D_SIZE;
         let inv = 1.0 / (n - 1) as f32;
         let mut data = Vec::with_capacity(n * n * n);
@@ -571,9 +606,64 @@ impl ColorLut3D {
                 for ri in 0..n {
                     let r_in = ri as f32 * inv;
 
-                    let mut sr = apply_lut(&params.curve_lut, r_in);
-                    let mut sg = apply_lut(&params.curve_lut, g_in);
-                    let mut sb = apply_lut(&params.curve_lut, b_in);
+                    // 1. Выравнивание контраста под NX Studio (sRGB) -> линейное пространство + матрица 3x3
+                    let r_toned = eval_base_match_curve(r_in).clamp(0.0, 1.0);
+                    let g_toned = eval_base_match_curve(g_in).clamp(0.0, 1.0);
+                    let b_toned = eval_base_match_curve(b_in).clamp(0.0, 1.0);
+
+                    let (mr_in, mg_in, mb_in) = apply_camera_match(
+                        srgb_to_linear(r_toned),
+                        srgb_to_linear(g_toned),
+                        srgb_to_linear(b_toned),
+                    );
+                    let mut lr = mr_in * bright_mul;
+                    let mut lg = mg_in * bright_mul;
+                    let mut lb = mb_in * bright_mul;
+
+                    // 2. Blacks / Whites
+                    lr = ((lr - black_pt) / wb_range).max(0.0);
+                    lg = ((lg - black_pt) / wb_range).max(0.0);
+                    lb = ((lb - black_pt) / wb_range).max(0.0);
+
+                    // 3. Shadows / Highlights (экспозиционный сдвиг в EV)
+                    if params.shadows.abs() > 1e-4 || params.highlights.abs() > 1e-4 {
+                        let luma_in = (0.2126 * lr + 0.7152 * lg + 0.0722 * lb).max(0.0);
+                        let luma_perc = luma_in.powf(0.45).clamp(0.0, 1.0);
+                        let shadow_mask = (1.0 - luma_perc).powf(2.2);
+                        let highlight_mask = luma_perc.powf(2.2);
+                        let ev_shift = params.shadows * shadow_mask * 1.5
+                            + params.highlights * highlight_mask * 1.25;
+                        let tone_gain = 2.0f32.powf(ev_shift);
+                        lr *= tone_gain;
+                        lg *= tone_gain;
+                        lb *= tone_gain;
+                    }
+
+                    // 4. Contrast вокруг 18% серого
+                    if (contrast_factor - 1.0).abs() > 1e-4 {
+                        let pivot = 0.18f32;
+                        let c_pow = 1.0 + params.contrast * 0.75;
+                        lr = (lr / pivot).max(0.0).powf(c_pow) * pivot;
+                        lg = (lg / pivot).max(0.0).powf(c_pow) * pivot;
+                        lb = (lb / pivot).max(0.0).powf(c_pow) * pivot;
+                    }
+
+                    // 5. Saturation
+                    if params.saturation.abs() > 1e-4 {
+                        let luma = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+                        lr = (luma + (lr - luma) * sat_factor).max(0.0);
+                        lg = (luma + (lg - luma) * sat_factor).max(0.0);
+                        lb = (luma + (lb - luma) * sat_factor).max(0.0);
+                    }
+
+                    // 6. Обратно в sRGB -> тоновая кривая .NP3
+                    let r_s = linear_to_srgb(lr.clamp(0.0, 1.0));
+                    let g_s = linear_to_srgb(lg.clamp(0.0, 1.0));
+                    let b_s = linear_to_srgb(lb.clamp(0.0, 1.0));
+
+                    let mut sr = apply_lut(&params.curve_lut, r_s);
+                    let mut sg = apply_lut(&params.curve_lut, g_s);
+                    let mut sb = apply_lut(&params.curve_lut, b_s);
 
                     if has_cg {
                         let lum_cg = (0.2126 * sr + 0.7152 * sg + 0.0722 * sb).clamp(0.0, 1.0);
@@ -581,7 +671,7 @@ impl ColorLut3D {
                         let w_sh = (1.0 - (lum_cg / (0.5 + bal).max(0.1)).clamp(0.0, 1.0)).powi(2);
                         let w_hi = (((lum_cg - (0.5 + bal)) / (0.5 - bal).max(0.1)).clamp(0.0, 1.0)).powi(2);
                         let w_mid = (1.0 - w_sh - w_hi).max(0.0);
-                        let weights = [w_sh, w_mid, w_hi];
+                        let weights = [w_hi, w_mid, w_sh];
 
                         let mut add_r = 0.0f32;
                         let mut add_g = 0.0f32;
@@ -635,8 +725,8 @@ impl ColorLut3D {
                             let dc = (c0.chroma * (1.0 - frac) + c1.chroma * frac) * c_mask;
                             let dl = (c0.luma * (1.0 - frac) + c1.luma * frac) * c_mask;
 
-                            h = (h + dh * 0.05).rem_euclid(1.0);
-                            c = (c * (1.0 + dc)).clamp(0.0, 0.45);
+                            h = (h + dh * 0.12).rem_euclid(1.0);
+                            c = (c * (1.0 + dc * 0.5)).clamp(0.0, 0.45);
                             l = (l + dl * 0.12).clamp(0.0, 1.0);
 
                             let (nr, ng, nb) = oklch_to_linear_srgb(l, c, h);
@@ -891,7 +981,7 @@ pub fn encode_np3_from_template(template: &[u8], params: &PictureControlParams) 
             // 3-way Color Grading (20 байт: Highlights, Midtones, Shadows в обратном порядке)
             0x00002000 if payload.len() >= 12 => {
                 for w in 0..3 {
-                    let src_idx = 2 - w;
+                    let src_idx = w;
                     let g = params.color_grading[src_idx];
                     let raw_hue = ((g.hue.rem_euclid(1.0) * 360.0).round() as u16) % 360;
                     payload[w * 4] = ((raw_hue >> 8) as u8) & 0x0F;
@@ -899,12 +989,12 @@ pub fn encode_np3_from_template(template: &[u8], params: &PictureControlParams) 
                     payload[w * 4 + 2] = if g.sat <= 0.001 {
                         0
                     } else {
-                        ((g.sat / 0.35).clamp(0.0, 1.0) * 127.0 + 128.0).round().clamp(0.0, 255.0) as u8
+                        ((g.sat / 0.35).clamp(0.0, 1.0) * 100.0 + 128.0).round().clamp(0.0, 255.0) as u8
                     };
                     payload[w * 4 + 3] = if g.luma.abs() <= 0.001 {
                         0
                     } else {
-                        ((g.luma / 0.12).clamp(-1.0, 1.0) * 127.0 + 128.0).round().clamp(0.0, 255.0) as u8
+                        ((g.luma / 0.12).clamp(-1.0, 1.0) * 100.0 + 128.0).round().clamp(0.0, 255.0) as u8
                     };
                 }
                 if payload.len() >= 20 {

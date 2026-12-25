@@ -5692,44 +5692,52 @@ export component App inherits Window {
             // table binds them to (`sheet-tab`).
             if (!e.modifiers.control && !e.modifiers.meta && !e.modifiers.alt && keys.has-focus) {
                 if (e.text == "q" || e.text == "Q") {
+                    if (root.speed-key != "q") { root.speed-has-x = false; }
                     root.speed-key = "q"; root.speed-label = "Exposure";
                     root.speed-value = Math.round(root.exposure * 100) / 100 + " EV";
-                    root.speed-has-x = false; return accept;
+                    return accept;
                 }
                 if (e.text == "w" || e.text == "W") {
+                    if (root.speed-key != "w") { root.speed-has-x = false; }
                     root.speed-key = "w"; root.speed-label = "Contrast";
                     root.speed-value = Math.round((root.contrast - 1.0) * 100) + "";
-                    root.speed-has-x = false; return accept;
+                    return accept;
                 }
                 if (e.text == "e" || e.text == "E") {
+                    if (root.speed-key != "e") { root.speed-has-x = false; }
                     root.speed-key = "e"; root.speed-label = "Midtones";
                     root.speed-value = Math.round(root.midtones * 100) + "";
-                    root.speed-has-x = false; return accept;
+                    return accept;
                 }
                 if (e.text == "r" || e.text == "R") {
+                    if (root.speed-key != "r") { root.speed-has-x = false; }
                     root.speed-key = "r"; root.speed-label = "Saturation";
                     root.speed-value = Math.round(root.saturation * 100) + "";
-                    root.speed-has-x = false; return accept;
+                    return accept;
                 }
                 if (e.text == "a" || e.text == "A") {
+                    if (root.speed-key != "a") { root.speed-has-x = false; }
                     root.speed-key = "a"; root.speed-label = "Highlights";
                     root.speed-value = Math.round(root.highlights * 100) + "";
-                    root.speed-has-x = false; return accept;
+                    return accept;
                 }
                 if (e.text == "s" || e.text == "S") {
+                    if (root.speed-key != "s") { root.speed-has-x = false; }
                     root.speed-key = "s"; root.speed-label = "Shadows";
                     root.speed-value = Math.round(root.shadows * 100) + "";
-                    root.speed-has-x = false; return accept;
+                    return accept;
                 }
                 if (e.text == "d" || e.text == "D") {
+                    if (root.speed-key != "d") { root.speed-has-x = false; }
                     root.speed-key = "d"; root.speed-label = "Kelvin";
                     root.speed-value = Math.round(root.temperature) + " K";
-                    root.speed-has-x = false; return accept;
+                    return accept;
                 }
                 if (e.text == "f" || e.text == "F") {
+                    if (root.speed-key != "f") { root.speed-has-x = false; }
                     root.speed-key = "f"; root.speed-label = "Tint";
                     root.speed-value = Math.round(root.tint * 1000) / 1000 + "";
-                    root.speed-has-x = false; return accept;
+                    return accept;
                 }
             }
             if (root.sheet-tab(e)) { return reject; }
@@ -9473,12 +9481,20 @@ export component App inherits Window {
                 root.shadows = clamp(root.shadows + delta * 0.003, -2.0, 2.0);
                 root.speed-value = Math.round(root.shadows * 100) + "";
             } else if (root.speed-key == "d") {
-                root.temperature = clamp(root.temperature + delta * 3.0, 2000.0, 15000.0);
-                root.speed-value = Math.round(root.temperature) + " K";
+                root.as-shot = false;
+                if (root.picture-open) {
+                    root.temperature = clamp(root.temperature + delta * 0.5, root.picture-mired-min, root.picture-mired-max);
+                    root.speed-value = (Math.round(root.temperature) >= 0 ? "+" : "") + Math.round(root.temperature) + " mired";
+                } else {
+                    root.temperature = clamp(root.temperature + delta * 5.0, 2000.0, 12000.0);
+                    root.speed-value = Math.round(root.temperature) + " K";
+                }
             } else if (root.speed-key == "f") {
+                root.as-shot = false;
                 root.tint = clamp(root.tint + delta * 0.000075, -0.05, 0.05);
                 root.speed-value = Math.round(root.tint * 1000) / 1000 + "";
             }
+            root.develop-changed();
             return accept;
         }
         moved => {
@@ -9507,12 +9523,20 @@ export component App inherits Window {
                     root.shadows = clamp(root.shadows + dx * 0.003, -2.0, 2.0);
                     root.speed-value = Math.round(root.shadows * 100) + "";
                 } else if (root.speed-key == "d") {
-                    root.temperature = clamp(root.temperature + dx * 3.0, 2000.0, 15000.0);
-                    root.speed-value = Math.round(root.temperature) + " K";
+                    root.as-shot = false;
+                    if (root.picture-open) {
+                        root.temperature = clamp(root.temperature + dx * 0.5, root.picture-mired-min, root.picture-mired-max);
+                        root.speed-value = (Math.round(root.temperature) >= 0 ? "+" : "") + Math.round(root.temperature) + " mired";
+                    } else {
+                        root.temperature = clamp(root.temperature + dx * 5.0, 2000.0, 12000.0);
+                        root.speed-value = Math.round(root.temperature) + " K";
+                    }
                 } else if (root.speed-key == "f") {
+                    root.as-shot = false;
                     root.tint = clamp(root.tint + dx * 0.000075, -0.05, 0.05);
                     root.speed-value = Math.round(root.tint * 1000) / 1000 + "";
                 }
+                root.develop-changed();
             }
         }
         Rectangle {
