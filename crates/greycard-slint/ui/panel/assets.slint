@@ -249,8 +249,28 @@ export component LookSection inherits Section {
         height: look-box.height;
         key-pressed(e) => {
             if (!root.look-enabled) { return reject; }
-            if (e.text == Key.UpArrow) { root.look-step-asked(-1); return accept; }
-            if (e.text == Key.DownArrow) { root.look-step-asked(1); return accept; }
+            if (e.text == Key.UpArrow) {
+            root.look-step-asked(-1);
+            if (look-scroll.visible-height > 0px) {
+                look-scroll.content-y = clamp(
+                    look-scroll.content-y + (Theme.control-height + 2px),
+                    min(0px, look-scroll.visible-height - look-scroll.content-height),
+                    0px
+                );
+            }
+            return accept;
+        }
+        if (e.text == Key.DownArrow) {
+            root.look-step-asked(1);
+            if (look-scroll.visible-height > 0px) {
+                look-scroll.content-y = clamp(
+                    look-scroll.content-y - (Theme.control-height + 2px),
+                    min(0px, look-scroll.visible-height - look-scroll.content-height),
+                    0px
+                );
+            }
+            return accept;
+        }
             reject
         }
         look-box := Rectangle {
